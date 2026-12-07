@@ -665,6 +665,19 @@ let __sw_cta_observed = null;   // GTM-W2: elements already handed to the observ
 const CTA_TEXT_PATTERN = /\b(book\s*now|book\s*online|schedule|get\s*started|contact\s*us|book\s*(an\s*)?appointment|sign\s*up|join\s*(now|us)|start\s*here)\b/i;
 const CTA_HREF_PATTERN = /\/(contact|booking|book|schedule|signup|apply|appointment)(\b|\/|$)/i;
 const CTA_BUTTON_CLASSES = /\b(wixui-button|button|btn|cta)\b/i;
+// SFC-W9 (2026-10-12): booking DEEP LINKS a consult button may target instead of /contact.
+// ONE list, read by both CTA emitters (__sw_classifyCta below and the /info listener in the
+// bootstrap). Exact site path + hash only: a bare /psychological-assessments hub link is NOT a
+// booking CTA, and no other host ever matches. Guard: harness/test_booking_deeplink.js.
+const SW_BOOKING_DEEPLINKS = ['/psychological-assessments#schedule'];
+function __sw_isBookingDeepLink(href) {
+    try {
+        const m = String(href || '').toLowerCase().match(/^(?:https?:\/\/(?:www\.)?scienceworkshealth\.com)?(\/[^?#]*)(?:\?[^#]*)?(#[^?]*)?$/);
+        if (!m) return false;
+        const key = (m[1].replace(/\/+$/, '') || '/') + (m[2] || '');
+        return SW_BOOKING_DEEPLINKS.indexOf(key) > -1;
+    } catch (e) { return false; }
+}
 
 function initClickContext() {
     if (typeof document === 'undefined' || typeof window === 'undefined') return;
@@ -780,7 +793,7 @@ function __sw_classifyCta(el) {
     // The TEXT branch keeps its button-like requirement on EVERY lane:
     // CTA_TEXT_PATTERN matches ordinary prose ("schedule an evaluation") and
     // would otherwise promote every phrase link in an article to a CTA.
-    const hrefHit = CTA_HREF_PATTERN.test(href);
+    const hrefHit = CTA_HREF_PATTERN.test(href) || __sw_isBookingDeepLink(href);  // SFC-W9: booking deep links
     if (!isButtonish && !(__sw_isPostPath() && hrefHit)) return null;
     if (CTA_TEXT_PATTERN.test(text) || hrefHit) {
         return {
@@ -6015,11 +6028,13 @@ function initEmbedListener() {
                     let label = '';
                     if (href.toLowerCase().indexOf('tel:') === 0) label = 'call';
                     else if (href.indexOf('/contact') > -1) label = (text.toLowerCase().indexOf('start today') > -1) ? 'start_today' : 'book_consult';
+                    else if (__sw_isBookingDeepLink(href)) label = (text.toLowerCase().indexOf('start today') > -1) ? 'start_today' : 'book_consult';  // SFC-W9
                     else if (href.indexOf('/meet-us') > -1 || href.indexOf('/team') > -1 || href.indexOf('/meet') > -1) label = 'meet_team';
                     if (!label) return;
                     var destType = href.toLowerCase().indexOf('tel:') === 0 ? 'phone'
                                  : (href.indexOf('/contact') > -1 ? 'contact_form'
-                                 : ((href.indexOf('/meet-us') > -1 || href.indexOf('/team') > -1 || href.indexOf('/meet') > -1) ? 'team_page' : ''));
+                                 : (__sw_isBookingDeepLink(href) ? 'assessment_scheduler'  // SFC-W9
+                                 : ((href.indexOf('/meet-us') > -1 || href.indexOf('/team') > -1 || href.indexOf('/meet') > -1) ? 'team_page' : '')));
                     sw_push('info_cta_click', {
                         cta_label: label,
                         cta_location: swNearestSectionLabel(a),
