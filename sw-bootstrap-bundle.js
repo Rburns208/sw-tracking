@@ -59,7 +59,7 @@
 // the person.
 // ============================================================================
 
-var SW_PAGE_REGISTRY_VERSION = '2026-10-26.1';
+var SW_PAGE_REGISTRY_VERSION = '2026-12-08.1';
 
 var SW_PAGE_CATEGORIES = ["homepage", "blog_post", "info_landing", "contact", "careers", "service", "clinician", "assessment_tool", "tool", "team_directory", "content_hub", "professional", "logistics", "utility"];
 
@@ -69,6 +69,9 @@ var SW_PAGE_DEPTH_RANK = {"homepage": 0, "careers": 0, "utility": 0, "unclassifi
 var SW_PAGE_REGISTRY = {
     "/": {"c": "homepage", "tpl": "home"},
     "/contact": {"c": "contact", "tpl": "contact", "dnr": "contact form (Clarity v3)"},
+    "/assessment-consultation": {"c": "contact", "tpl": "contact", "dnr": "consult form (GRO-W7 2026-12-08)"},
+    "/therapy-consultation": {"c": "contact", "tpl": "contact", "dnr": "consult form (GRO-W7 2026-12-08)"},
+    "/coaching-consultation": {"c": "contact", "tpl": "contact", "dnr": "consult form (GRO-W7 2026-12-08)"},
     "/careers": {"c": "careers"},
     "/psychological-assessments": {"c": "service", "tpl": "service", "ovr": [["\\bcost of not knowing\\b", "services"]], "svc": {"service_name": "psychological_assessments", "service_category": "assessment", "rolls_up_to": "assessment_clinical_diagnostics", "service_variant": "comprehensive_diagnostic", "service_modality": "unassigned"}},
     "/specialized-therapy": {"c": "service", "tpl": "service", "svc": {"service_name": "specialized_therapy", "service_category": "therapy", "rolls_up_to": "therapy_individual_adults", "service_variant": "multispecialty_individual", "service_modality": "unassigned"}},
@@ -678,6 +681,16 @@ function __sw_isBookingDeepLink(href) {
         return SW_BOOKING_DEEPLINKS.indexOf(key) > -1;
     } catch (e) { return false; }
 }
+// GRO-W7 (2026-12-08): a CONSULT page is any registry page of category 'contact' (/contact and the
+// standalone consult pages). Both CTA emitters ask the registry, so a new consult page counts the
+// moment it is registered. Same-site paths only; query and hash ignored. Guard: harness/test_consult_link.js.
+function __sw_isConsultLink(href) {
+    try {
+        const m = String(href || '').toLowerCase().match(/^(?:https?:\/\/(?:www\.)?scienceworkshealth\.com)?(\/[^?#]*)(?:\?[^#]*)?(?:#[^?]*)?$/);
+        if (!m) return false;
+        return swResolvePage(m[1]).c === 'contact';
+    } catch (e) { return false; }
+}
 
 function initClickContext() {
     if (typeof document === 'undefined' || typeof window === 'undefined') return;
@@ -793,7 +806,8 @@ function __sw_classifyCta(el) {
     // The TEXT branch keeps its button-like requirement on EVERY lane:
     // CTA_TEXT_PATTERN matches ordinary prose ("schedule an evaluation") and
     // would otherwise promote every phrase link in an article to a CTA.
-    const hrefHit = CTA_HREF_PATTERN.test(href) || __sw_isBookingDeepLink(href);  // SFC-W9: booking deep links
+    const hrefHit = CTA_HREF_PATTERN.test(href) || __sw_isBookingDeepLink(href)  // SFC-W9: booking deep links
+        || __sw_isConsultLink(href);  // GRO-W7: registry consult pages
     if (!isButtonish && !(__sw_isPostPath() && hrefHit)) return null;
     if (CTA_TEXT_PATTERN.test(text) || hrefHit) {
         return {
@@ -6028,11 +6042,12 @@ function initEmbedListener() {
                     let label = '';
                     if (href.toLowerCase().indexOf('tel:') === 0) label = 'call';
                     else if (href.indexOf('/contact') > -1) label = (text.toLowerCase().indexOf('start today') > -1) ? 'start_today' : 'book_consult';
+                    else if (__sw_isConsultLink(href)) label = (text.toLowerCase().indexOf('start today') > -1) ? 'start_today' : 'book_consult';  // GRO-W7
                     else if (__sw_isBookingDeepLink(href)) label = (text.toLowerCase().indexOf('start today') > -1) ? 'start_today' : 'book_consult';  // SFC-W9
                     else if (href.indexOf('/meet-us') > -1 || href.indexOf('/team') > -1 || href.indexOf('/meet') > -1) label = 'meet_team';
                     if (!label) return;
                     var destType = href.toLowerCase().indexOf('tel:') === 0 ? 'phone'
-                                 : (href.indexOf('/contact') > -1 ? 'contact_form'
+                                 : ((href.indexOf('/contact') > -1 || __sw_isConsultLink(href)) ? 'contact_form'  // GRO-W7
                                  : (__sw_isBookingDeepLink(href) ? 'assessment_scheduler'  // SFC-W9
                                  : ((href.indexOf('/meet-us') > -1 || href.indexOf('/team') > -1 || href.indexOf('/meet') > -1) ? 'team_page' : '')));
                     sw_push('info_cta_click', {
