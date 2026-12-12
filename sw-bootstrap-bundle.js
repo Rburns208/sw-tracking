@@ -59,7 +59,7 @@
 // the person.
 // ============================================================================
 
-var SW_PAGE_REGISTRY_VERSION = '2026-12-08.1';
+var SW_PAGE_REGISTRY_VERSION = '2026-12-12.1';
 
 var SW_PAGE_CATEGORIES = ["homepage", "blog_post", "info_landing", "contact", "careers", "service", "clinician", "assessment_tool", "tool", "team_directory", "content_hub", "professional", "logistics", "utility"];
 
@@ -95,6 +95,7 @@ var SW_PAGE_REGISTRY = {
     "/hannah-pollok": {"c": "clinician", "tpl": "clinician", "clin": {"clinician_name": "hannah_pollok", "clinician_role": "therapist", "clinician_specialty_primary": "couples_family_therapy", "clinician_primary_service": "therapy", "clinician_specialties": ["couples_relationship_issues", "family_parenting_dynamics", "adhd", "autism", "audhd", "executive_function", "perimenopause_neurodivergence", "health_psychology", "anxiety", "trauma_ptsd", "chronic_illness"], "clinician_takes_insurance": false, "clinician_accepting_new": true}},
     "/bailey-basham": {"c": "clinician", "tpl": "clinician", "clin": {"clinician_name": "bailey_basham", "clinician_role": "therapist", "clinician_specialty_primary": "trauma", "clinician_primary_service": "therapy", "clinician_specialties": ["trauma_ptsd", "couples_relationship_issues", "family_parenting_dynamics", "anxiety", "adhd", "autism", "executive_function"], "clinician_takes_insurance": false, "clinician_accepting_new": true}},
     "/abigail-jones": {"c": "clinician", "tpl": "clinician", "clin": {"clinician_name": "abigail_jones", "clinician_role": "therapist", "clinician_specialty_primary": "trauma", "clinician_primary_service": "therapy", "clinician_specialties": ["ocd", "trauma_ptsd", "anxiety", "adhd", "autism", "audhd", "insomnia_sleep", "chronic_illness", "executive_function"], "clinician_takes_insurance": false, "clinician_accepting_new": true}},
+    "/julie-miller": {"c": "clinician", "tpl": "clinician", "clin": {"clinician_name": "julie_miller", "clinician_role": "therapist", "clinician_specialty_primary": "ocd", "clinician_primary_service": "therapy", "clinician_specialties": ["ocd", "anxiety", "adhd", "autism", "audhd", "chronic_illness", "trauma_ptsd"], "clinician_takes_insurance": false, "clinician_accepting_new": true}},
     "/docs": {"c": "assessment_tool", "tpl": "screener", "asmt": {"assessment_name": "docs", "assessment_category": "ocd", "assessment_age_range": "adult", "assessment_self_scoring": true}, "dnr": "screener page (Clarity v3)"},
     "/asrs": {"c": "assessment_tool", "tpl": "screener", "asmt": {"assessment_name": "asrs", "assessment_category": "adhd", "assessment_age_range": "adult", "assessment_self_scoring": true}, "dnr": "screener page (Clarity v3)"},
     "/aq-10": {"c": "assessment_tool", "tpl": "screener", "asmt": {"assessment_name": "aq_10", "assessment_category": "autism", "assessment_age_range": "adult", "assessment_self_scoring": true}, "dnr": "screener page (Clarity v3)"},
@@ -289,7 +290,9 @@ const FORM_NAME_BY_ID = {
     'e9ea2c38-cdb6-4fe9-a3c3-6cc8d7c1d39b': 'clinician_bailey_basham',       // /bailey-basham (+ /kathryn-wood, shared instance)
     '585c11e1-70a3-43f9-9ad2-094ad71c6793': 'clinician_ryan_robertson',      // /ryan-robertson
     // Hannah Pollok — unique profile-contact-form UUID (captured live 2026-07-03)
-    'd3de6b0d-8789-450a-bdff-fc8de409b525': 'clinician_hannah_pollok'        // /hannah-pollok
+    'd3de6b0d-8789-450a-bdff-fc8de409b525': 'clinician_hannah_pollok',       // /hannah-pollok
+    // 2026-12-12: Julie Miller - UNIQUE form 'Question: Julie' (created 2026-12-10, clone of Question: Abigail).
+    '6ac44d9e-0b5d-4868-a2d9-5440f1dbe8d3': 'clinician_julie_miller'           // /julie-miller
 };
 
 // Canonical form_name values, with form_type classification.
@@ -330,7 +333,8 @@ const FORM_META = {
     clinician_hannah_pollok:       { form_type: 'clinician_contact', lead_value_estimate: 250 },
     clinician_bailey_basham:       { form_type: 'clinician_contact', lead_value_estimate: 250 },
     clinician_abigail_jones:       { form_type: 'clinician_contact', lead_value_estimate: 250 },
-    clinician_brittany_lippert:    { form_type: 'clinician_contact', lead_value_estimate: 250 } // 2026-08-08 net-add; unique form instance
+    clinician_brittany_lippert:    { form_type: 'clinician_contact', lead_value_estimate: 250 }, // 2026-08-08 net-add; unique form instance
+    clinician_julie_miller:        { form_type: 'clinician_contact', lead_value_estimate: 250 }  // 2026-12-12 net-add; unique form instance
 };
 
 // --------------------------------------------------------------------------
