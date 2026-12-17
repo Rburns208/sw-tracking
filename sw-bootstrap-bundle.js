@@ -471,7 +471,9 @@ function getDeviceClass(userAgent) {
 // Startpage / Kagi as search. Bump TRAFFIC_CLASSIFIER_VERSION on any rule change:
 // sw-first-touch.js re-derives a returning device's stored first touch when the
 // version it was classified under differs.
-const TRAFFIC_CLASSIFIER_VERSION = '2';
+// v3 (2026-12-17, AIC-W11): adds the first-touch-only 'untracked_link' label
+// (getFirstTouchSource below). getTrafficSource itself is unchanged.
+const TRAFFIC_CLASSIFIER_VERSION = '3';
 
 const _AI_HOSTS = ['chatgpt.com', 'chat.openai.com', 'openai.com', 'perplexity.ai',
     'gemini.google.com', 'bard.google.com', 'copilot.microsoft.com', 'copilot.com',
@@ -536,6 +538,35 @@ function getTrafficSource(referrer, utm) {
         if (pageHost && _hostIs(host, pageHost.replace(/^www\./, ''))) return 'direct';
     }
     return 'referral';
+}
+
+// ----- First-touch classifier (v3, 2026-12-17, AIC-W11, Ryan D25) ----------
+// A FIRST visit with no referrer and no UTM at all, landing on a deep page, is
+// labelled 'untracked_link' instead of 'direct'. Most AI-assistant clicks (Claude,
+// Copilot, ChatGPT business, the desktop and phone apps) arrive exactly like this,
+// but so do links from email apps, texts and Slack: the bucket is an UPPER BOUND on
+// hidden AI traffic, never an AI count, and it never returns 'ai_referral'.
+// Deep = the page registry's category (sw-page-registry.js), so the set follows the
+// registry: blog posts, /info pages, tools and screeners, clinician bios, service
+// pages and the professional page (Ryan, 2026-12-17). Home, contact and consult
+// pages, careers, the team directory, content hubs, logistics, utility pages and
+// every unregistered path stay 'direct'. Any referrer (self-referral included) or
+// any UTM tag keeps the v2 answer. Used ONLY for the first-touch label
+// (sw-first-touch.js); the per-page traffic_source and the session entry_method
+// still come from getTrafficSource.
+const _DEEP_LINK_CATEGORIES = ['blog_post', 'info_landing', 'tool', 'assessment_tool',
+    'clinician', 'service', 'professional'];
+function isDeepLinkPath(pathname) {
+    try { return _DEEP_LINK_CATEGORIES.indexOf(swResolvePage(pathname || '/').c) !== -1; }
+    catch (e) { return false; }
+}
+function getFirstTouchSource(referrer, utm, landingPath) {
+    const base = getTrafficSource(referrer, utm);
+    if (base !== 'direct') return base;
+    if (String(referrer || '').trim()) return base;
+    const u = utm || {};
+    if (u.utm_source || u.utm_medium || u.utm_campaign) return base;
+    return isDeepLinkPath(landingPath) ? 'untracked_link' : base;
 }
 
 // ----- Referrer-domain extractor ------------------------------------------
@@ -993,16 +1024,18 @@ function maybeSetFirstTouchBootstrap(pathname, referrer, utm, userAgent) {
     // If any first_* key already exists, the user has been here before and we
     // don't overwrite their first-touch TRAIL. The one exception is the channel
     // LABEL: if it was classified under an older classifier version, re-derive
-    // it from the stored first-touch referrer domain + UTMs (the original inputs,
-    // not today's visit). Nothing else is rewritten.
+    // it from the stored first-touch referrer domain + UTMs + landing page (the
+    // original inputs, not today's visit). Nothing else is rewritten. v3 added the
+    // landing page: without it a stored 'direct' could never become 'untracked_link'.
     if (safeGetLocal(LS_KEYS.first_traffic_source, null) != null) {
         try {
             if (safeGetLocal(LS_FT_CLASSIFIER_V, '') !== TRAFFIC_CLASSIFIER_VERSION) {
-                const healed = getTrafficSource(
+                const healed = getFirstTouchSource(
                     safeGetLocal(LS_KEYS.first_referrer_domain, ''),
                     { utm_source:   safeGetLocal(LS_KEYS.first_utm_source, ''),
                       utm_medium:   safeGetLocal(LS_KEYS.first_utm_medium, ''),
-                      utm_campaign: safeGetLocal(LS_KEYS.first_utm_campaign, '') });
+                      utm_campaign: safeGetLocal(LS_KEYS.first_utm_campaign, '') },
+                    safeGetLocal(LS_KEYS.first_landing_page, ''));
                 if (healed) safeSetLocal(LS_KEYS.first_traffic_source, healed);
                 safeSetLocal(LS_FT_CLASSIFIER_V, TRAFFIC_CLASSIFIER_VERSION);
             }
@@ -1011,7 +1044,7 @@ function maybeSetFirstTouchBootstrap(pathname, referrer, utm, userAgent) {
     }
 
     const utmObj = utm || {};
-    const trafficSource = getTrafficSource(referrer, utmObj);
+    const trafficSource = getFirstTouchSource(referrer, utmObj, pathname || '/');
     const referrerDomain = getReferrerDomain(referrer);
     const deviceClass = getDeviceClass(userAgent);
     safeSetLocal(LS_FT_CLASSIFIER_V, TRAFFIC_CLASSIFIER_VERSION);
