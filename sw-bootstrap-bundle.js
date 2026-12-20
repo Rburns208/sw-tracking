@@ -2337,6 +2337,166 @@ function getAttentionMeta(now) {
     } catch (e) { return null; }
 }
 
+    // ====== sw-visit-log ======
+// ============================================================================
+// sw-visit-log.js — per-visitor page history sender (VLOG, 2026-12-19)
+// ============================================================================
+// WHY: per-visitor page histories existed only for form submitters. sw-journey.js
+// already keeps every visitor's ordered page log in localStorage
+// (`sw_journey_log`, ring cap 50), but it left the browser only at lead submit.
+// This module sends each finished page entry to the `lci-visit-log` Cloud
+// Function, which stores one Firestore doc per (sw_uid, seq) in `visitPages`.
+// Ryan chose this route (Option 3) on 2026-12-19.
+//
+// PII-FREE BY CONSTRUCTION. It sends only what sw-journey already stores: the
+// pseudonymous sw_uid, paths (pathname only, lowercased, no query string), page
+// types, taxonomy labels, timings and scroll depth. It never reads form fields,
+// names, emails or messages, and it never pushes to GA4 (two-store rule).
+// Section-attention detail is NOT sent (data minimisation).
+//
+// WHEN IT SENDS: right after sw-journey's finalizeEntry() on each page exit
+// (visibilitychange->hidden, pagehide, sw:navigate; wired in the bootstrap
+// footer). One navigator.sendBeacon per exit, text/plain so the browser sends
+// no CORS preflight. Fire-and-forget: a lost beacon loses that update only.
+//   - backlog: every CLOSED entry with seq > the high-water mark (sw_vlog_hwm),
+//     oldest first, at most 25 per beacon (a returning visitor's pre-launch
+//     ring is sent over the next few page exits);
+//   - the latest entry is always re-sent, so a hidden->visible->hidden cycle
+//     updates its dwell (the server overwrites the same doc id);
+//   - an entry already queued from this page is sent again only if its exit
+//     time moved by >= 1 s (pagehide right after hidden is skipped); at most
+//     20 beacons per page.
+//
+// WHEN IT DOES NOT SEND (checked on every flush):
+//   window.__SW_VLOG_ENABLED === false      (kill switch, no redeploy needed)
+//   window.__SW_JOURNEY_ENABLED === false   (journey capture is off)
+//   navigator.globalPrivacyControl === true (GPC opt-out signal)
+//   navigator.webdriver === true            (automated browsers)
+//   Wix consent policy says analytics === false (no banner is live today; if one
+//     is added, this follows it automatically)
+//   host is not www.scienceworkshealth.com / scienceworkshealth.com
+//   no valid sw_uid, or no sendBeacon support.
+// ============================================================================
+
+const VLOG_URL           = 'https://us-central1-scienceworks-mcp.cloudfunctions.net/lci-visit-log';
+const VLOG_SCHEMA        = 1;
+const VLOG_LS_HWM        = 'sw_vlog_hwm';     // highest backlog seq already queued
+const VLOG_LS_LOG        = 'sw_journey_log';  // owned by sw-journey.js (read-only here)
+const VLOG_BATCH_CAP     = 25;
+const VLOG_PAGE_CAP      = 20;                // beacons per page load
+const VLOG_RESEND_MS     = 1000;              // re-send an entry only if its exit time moved this much
+const VLOG_HOSTS         = { 'www.scienceworkshealth.com': 1, 'scienceworkshealth.com': 1 };
+const VLOG_UID_RE        = /^u_[0-9a-zA-Z-]{8,64}$/;
+
+let _vlSentExit = {};   // seq -> exited_ts_ms already queued from this page load
+let _vlSent     = 0;
+
+function _vlAllowed() {
+    try {
+        if (typeof window === 'undefined') return false;
+        if (window.__SW_VLOG_ENABLED === false) return false;
+        if (window.__SW_JOURNEY_ENABLED === false) return false;
+        const loc = window.location || {};
+        if (!VLOG_HOSTS[String(loc.hostname || '').toLowerCase()]) return false;
+        const nav = window.navigator || {};
+        if (nav.globalPrivacyControl === true) return false;
+        if (nav.webdriver === true) return false;
+        if (typeof nav.sendBeacon !== 'function') return false;
+        const cpm = window.consentPolicyManager;
+        if (cpm && typeof cpm.getCurrentConsentPolicy === 'function') {
+            const cp = cpm.getCurrentConsentPolicy();
+            if (cp && cp.policy && cp.policy.analytics === false) return false;
+        }
+        return true;
+    } catch (e) { return false; }
+}
+
+function _vlNum(v) { return (typeof v === 'number' && isFinite(v)) ? v : null; }
+
+function _vlSlim(e) {
+    const sc = e.scroll;
+    return {
+        seq:              e.seq,
+        session_id:       (typeof e.session_id === 'string') ? e.session_id : '',
+        session_number:   _vlNum(e.session_number),
+        path:             (typeof e.path === 'string') ? e.path : '',
+        page_type:        (typeof e.page_type === 'string') ? e.page_type : '',
+        tax_ctx:          (typeof e.tax_ctx === 'string') ? e.tax_ctx : '',
+        entered_ts_ms:    _vlNum(e.entered_ts_ms),
+        exited_ts_ms:     _vlNum(e.exited_ts_ms),
+        elapsed_ms:       _vlNum(e.elapsed_ms),
+        engaged_dwell_ms: _vlNum(e.engaged_dwell_ms),
+        scroll_max_pct:   (sc && typeof sc === 'object') ? _vlNum(sc.max_pct) : null,
+        revisit_index:    _vlNum(e.revisit_index),
+        is_high_intent:   e.is_high_intent === true
+    };
+}
+
+// Pure: choose what to send. Exported for the harness.
+//   returns { entries: [...original entries], hwm: newHighWaterMark } or null
+function pickVisitLogBatch(log, hwm) {
+    if (!Array.isArray(log) || !log.length) return null;
+    let maxSeq = -1;
+    for (let i = 0; i < log.length; i++) {
+        const e = log[i];
+        if (e && typeof e.seq === 'number' && e.seq > maxSeq) maxSeq = e.seq;
+    }
+    if (typeof hwm !== 'number' || !isFinite(hwm) || hwm > maxSeq) hwm = -1;  // ring was reset
+    const backlog = [];
+    for (let i = 0; i < log.length; i++) {
+        const e = log[i];
+        if (!e || typeof e.seq !== 'number' || e.exited_ts_ms == null) continue;
+        if (e.seq > hwm) backlog.push(e);
+    }
+    backlog.sort(function (a, b) { return a.seq - b.seq; });
+    const batch = backlog.slice(0, VLOG_BATCH_CAP);
+    let newHwm = hwm;
+    for (let i = 0; i < batch.length; i++) if (batch[i].seq > newHwm) newHwm = batch[i].seq;
+    const latest = log[log.length - 1];
+    if (latest && typeof latest.seq === 'number' && latest.exited_ts_ms != null && batch.indexOf(latest) === -1) {
+        batch.push(latest);   // re-send the page just left (updated dwell); hwm not advanced past the backlog
+    }
+    if (!batch.length) return null;
+    return { entries: batch, hwm: newHwm };
+}
+
+// Called from the bootstrap footer right after finalizeEntry(). Never throws.
+function flushVisitLog() {
+    try {
+        if (!_vlAllowed()) return false;
+        if (_vlSent >= VLOG_PAGE_CAP) return false;
+        const uid = safeGetLocal('sw_uid', null);
+        if (!uid || !VLOG_UID_RE.test(uid)) return false;
+        const log = readJSON('local', VLOG_LS_LOG, []);
+        const hwm = readJSON('local', VLOG_LS_HWM, -1);
+        const pick = pickVisitLogBatch(log, hwm);
+        if (!pick) return false;
+        // Skip entries already sent from this page unless their exit time moved by >= 1 s:
+        // pagehide fires a few ms after visibilitychange->hidden and re-finalizes the entry
+        // (measured in the e2e run: every exit sent twice without this).
+        const fresh = [];
+        for (let i = 0; i < pick.entries.length; i++) {
+            const e = pick.entries[i];
+            const prev = _vlSentExit[e.seq];
+            if (prev == null || Math.abs(e.exited_ts_ms - prev) >= VLOG_RESEND_MS) fresh.push(e);
+        }
+        if (!fresh.length) return false;
+        const body = JSON.stringify({
+            v: VLOG_SCHEMA,
+            sw_uid: uid,
+            sent_ts_ms: Date.now(),
+            entries: fresh.map(_vlSlim)
+        });
+        const blob = new Blob([body], { type: 'text/plain;charset=UTF-8' });
+        const queued = window.navigator.sendBeacon(VLOG_URL, blob);
+        if (!queued) return false;          // browser refused (queue full): retry on the next exit
+        for (let i = 0; i < fresh.length; i++) _vlSentExit[fresh[i].seq] = fresh[i].exited_ts_ms;
+        _vlSent++;
+        writeJSON('local', VLOG_LS_HWM, pick.hwm);
+        return true;
+    } catch (e) { return false; }
+}
+
     // ====== sw-post-tagging ======
 // ============================================================================
 // sw-post-tagging.js — Heuristic blog-post classifier
@@ -5916,11 +6076,12 @@ function initEmbedListener() {
         if (!window.__sw_journey_flush_wired) {
             window.__sw_journey_flush_wired = true;
             try {
+                // VLOG (2026-12-19): flushVisitLog() sends the entry just finalized (sw-visit-log.js).
                 document.addEventListener('visibilitychange', function () {
-                    if (document.visibilityState === 'hidden') { try { finalizeEntry(); } catch (e) {} }
+                    if (document.visibilityState === 'hidden') { try { finalizeEntry(); } catch (e) {} try { if (typeof flushVisitLog === 'function') flushVisitLog(); } catch (e) {} }
                 });
-                window.addEventListener('pagehide',   function () { try { finalizeEntry(); } catch (e) {} });
-                window.addEventListener('sw:navigate', function () { try { finalizeEntry(); } catch (e) {} });
+                window.addEventListener('pagehide',   function () { try { finalizeEntry(); } catch (e) {} try { if (typeof flushVisitLog === 'function') flushVisitLog(); } catch (e) {} });
+                window.addEventListener('sw:navigate', function () { try { finalizeEntry(); } catch (e) {} try { if (typeof flushVisitLog === 'function') flushVisitLog(); } catch (e) {} });
             } catch (e) { /* non-fatal */ }
         }
 
