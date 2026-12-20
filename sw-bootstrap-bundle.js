@@ -699,6 +699,7 @@ let __sw_cta_view_starts = null;
 let __sw_cta_view_accums = null;
 let __sw_cta_intersection_observer = null;
 let __sw_cta_observed = null;   // GTM-W2: elements already handed to the observer
+let __sw_cta_observed_list = [];   // VLOG r35 (2026-12-20): observed CTA elements in order (cap 60), read by getCtaViewTotals
 
 const CTA_TEXT_PATTERN = /\b(book\s*now|book\s*online|schedule|get\s*started|contact\s*us|book\s*(an\s*)?appointment|sign\s*up|join\s*(now|us)|start\s*here)\b/i;
 const CTA_HREF_PATTERN = /\/(contact|booking|book|schedule|signup|apply|appointment)(\b|\/|$)/i;
@@ -788,6 +789,7 @@ function __sw_observeCtaCandidates() {
         try {
             __sw_cta_intersection_observer.observe(el);
             if (__sw_cta_observed) __sw_cta_observed.add(el);
+            if (__sw_cta_observed_list.length < 60) __sw_cta_observed_list.push(el);   // VLOG r35
         } catch (e) { /* never crash the page */ }
     });
 }
@@ -891,6 +893,29 @@ function __sw_getScrollAtClickPercent() {
 // WS-B Phase 3 (T-4): shared exported helper so sw-scroll.js (and others) can
 // reuse the click-time scroll-% math. No behavior change to the private caller.
 function getScrollAtClickPercent() { return __sw_getScrollAtClickPercent(); }
+
+// VLOG r35 (2026-12-20): read-only CTA on-screen totals for the visit log (sw-visit-log.js). For each CTA the observer
+// watches (in the order first observed, at most 30, skipping ones no longer in the page): its label, location,
+// whether it sits in the article, and ms = total time it has been at least half visible since first observed,
+// including a stretch still running. Reads the observer's own maps; changes nothing the click tags read.
+function getCtaViewTotals(now) {
+    const out = [];
+    try {
+        if (!__sw_cta_view_accums || !__sw_cta_view_starts) return out;
+        const t = (typeof now === 'number') ? now : Date.now();
+        for (let i = 0; i < __sw_cta_observed_list.length && out.length < 30; i++) {
+            const el = __sw_cta_observed_list[i];
+            if (!el || el.isConnected === false) continue;
+            let cta = null;
+            try { cta = __sw_classifyCta(el); } catch (e) { cta = null; }
+            if (!cta) continue;
+            const start = __sw_cta_view_starts.get(el);
+            const ms = (__sw_cta_view_accums.get(el) || 0) + (start ? Math.max(0, t - start) : 0);
+            out.push({ el: el, label: cta.label || '', location: cta.location || '', in_article: __sw_isInArticle(el), ms: ms });
+        }
+    } catch (e) { /* never crash the page */ }
+    return out;
+}
 
 function __sw_getTimeOnPageSeconds() {
     if (!__sw_page_ready_ts) return 0;
@@ -2339,57 +2364,105 @@ function getAttentionMeta(now) {
 
     // ====== sw-visit-log ======
 // ============================================================================
-// sw-visit-log.js — per-visitor page history sender (VLOG, 2026-12-19)
+// sw-visit-log.js — per-visitor page history sender (VLOG; v1 2026-12-19, v2 2026-12-20 rev 35)
 // ============================================================================
 // WHY: per-visitor page histories existed only for form submitters. sw-journey.js
 // already keeps every visitor's ordered page log in localStorage
-// (`sw_journey_log`, ring cap 50), but it left the browser only at lead submit.
-// This module sends each finished page entry to the `lci-visit-log` Cloud
-// Function, which stores one Firestore doc per (sw_uid, seq) in `visitPages`.
-// Ryan chose this route (Option 3) on 2026-12-19.
+// (`sw_journey_log`, ring cap 50); this module sends each finished page entry to
+// the `lci-visit-log` Cloud Function, which stores one Firestore doc per
+// (sw_uid, seq) in `visitPages`. Ryan chose this route (Option 3) on 2026-12-19.
 //
-// PII-FREE BY CONSTRUCTION. It sends only what sw-journey already stores: the
-// pseudonymous sw_uid, paths (pathname only, lowercased, no query string), page
-// types, taxonomy labels, timings and scroll depth. It never reads form fields,
-// names, emails or messages, and it never pushes to GA4 (two-store rule).
-// Section-attention detail is NOT sent (data minimisation).
+// v2 (Ryan, 2026-12-20, plan Step 1 "capture what the browser already measures"):
+// every beacon also carries
+//   - session: how THIS session started (entry method, entry page, referrer
+//     domain, campaign tags), the browser's first touch, device class, time zone;
+//   - per page: time per section, open tabs, in-page jumps (sw-attention, already
+//     on the journey entry), CTA on-screen time (sw-tracking), and the page's
+//     interactions: CTA clicks, /info CTA clicks, form start / abandonment / lead,
+//     screener and embedded-tool use (copied from the GA4-bound dataLayer AFTER the
+//     GA4 valve cleaned them), phone / email / outbound / file clicks (own click
+//     listener: link kind and domain only), Calendly booking steps (message
+//     listener: event name only).
+//
+// PII-FREE BY CONSTRUCTION. Only allowlisted fields are copied, every string is
+// clamped and dropped if it looks like an email address or a phone number, and
+// form values, typed text, link query strings, Calendly invitee data and screener
+// answers are never read. It never pushes to GA4 (two-store rule).
 //
 // WHEN IT SENDS: right after sw-journey's finalizeEntry() on each page exit
 // (visibilitychange->hidden, pagehide, sw:navigate; wired in the bootstrap
 // footer). One navigator.sendBeacon per exit, text/plain so the browser sends
 // no CORS preflight. Fire-and-forget: a lost beacon loses that update only.
 //   - backlog: every CLOSED entry with seq > the high-water mark (sw_vlog_hwm),
-//     oldest first, at most 25 per beacon (a returning visitor's pre-launch
-//     ring is sent over the next few page exits);
+//     oldest first, at most 10 per beacon (v1: 25; v2 records are larger);
 //   - the latest entry is always re-sent, so a hidden->visible->hidden cycle
-//     updates its dwell (the server overwrites the same doc id);
+//     updates its dwell and events (the server overwrites the same doc id);
+//   - BYTE BUDGET: a body over 56,000 bytes drops backlog entries from the top
+//     (they go on the next exit) and then trims the latest entry's detail, so a
+//     beacon never meets the browser's 64 KB limit; the high-water mark only
+//     covers what was actually queued;
 //   - an entry already queued from this page is sent again only if its exit
-//     time moved by >= 1 s (pagehide right after hidden is skipped); at most
-//     20 beacons per page.
+//     time moved by >= 1 s; at most 20 beacons per page.
 //
-// WHEN IT DOES NOT SEND (checked on every flush):
+// WHEN IT DOES NOT SEND OR RECORD (checked on every flush and every record):
 //   window.__SW_VLOG_ENABLED === false      (kill switch, no redeploy needed)
 //   window.__SW_JOURNEY_ENABLED === false   (journey capture is off)
 //   navigator.globalPrivacyControl === true (GPC opt-out signal)
 //   navigator.webdriver === true            (automated browsers)
-//   Wix consent policy says analytics === false (no banner is live today; if one
-//     is added, this follows it automatically)
+//   Wix consent policy says analytics === false
 //   host is not www.scienceworkshealth.com / scienceworkshealth.com
 //   no valid sw_uid, or no sendBeacon support.
 // ============================================================================
 
 const VLOG_URL           = 'https://us-central1-scienceworks-mcp.cloudfunctions.net/lci-visit-log';
-const VLOG_SCHEMA        = 1;
+const VLOG_SCHEMA        = 2;
 const VLOG_LS_HWM        = 'sw_vlog_hwm';     // highest backlog seq already queued
 const VLOG_LS_LOG        = 'sw_journey_log';  // owned by sw-journey.js (read-only here)
-const VLOG_BATCH_CAP     = 25;
+const VLOG_LS_EV         = 'sw_vlog_ev';      // { "<seq>": [event, ...] } for pages not yet fully sent
+const VLOG_SS_SRC        = 'sw_vlog_src';     // { sid, ref_domain, utm_* } captured on a session's first page
+const VLOG_BATCH_CAP     = 10;
 const VLOG_PAGE_CAP      = 20;                // beacons per page load
 const VLOG_RESEND_MS     = 1000;              // re-send an entry only if its exit time moved this much
+const VLOG_BUDGET_BYTES  = 56000;             // under sendBeacon's 64 KB queue limit, with headroom
+const VLOG_EV_PER_PAGE   = 40;
+const VLOG_MAX_SECTIONS  = 20;
+const VLOG_MAX_TABS      = 10;
+const VLOG_MAX_JUMPS     = 20;
+const VLOG_MAX_CTA_VIEWS = 20;
+const VLOG_STR_MAX       = 80;
 const VLOG_HOSTS         = { 'www.scienceworkshealth.com': 1, 'scienceworkshealth.com': 1 };
 const VLOG_UID_RE        = /^u_[0-9a-zA-Z-]{8,64}$/;
+const VLOG_TZ_RE         = /^[A-Za-z_]{1,32}(\/[A-Za-z0-9_+\-]{1,32}){0,2}$/;
+const VLOG_EMAILISH_RE   = /@/;
+const VLOG_PHONEISH_RE   = /(?:[\s()\-._+\/]*\d){7,}/;   // '_' too: CTA labels are slugified ("call_615_555_1234")
+const VLOG_FILE_RE       = /\.(pdf|docx?|xlsx?|pptx?|csv|zip|txt|rtf)$/i;
+// IDs and paths get an exact format check, NOT the free-text filter: real session ids carry a 13-digit timestamp
+// (s_1766259423111_xxxx) and dated slugs carry digit runs, both of which the phone-shape test would blank.
+// Measured in the rev 35 real-page e2e, 2026-12-20: every session id was blanked before this.
+const VLOG_ID_RE         = /^[A-Za-z0-9_.:\-]{1,64}$/;
+const VLOG_PATH_RE       = /^\/[a-z0-9\-._~%\/]{0,199}$/;   // same alphabet as the server's PATH_RE; no query, no '@'
+
+// Interactions copied from the GA4-bound dataLayer (after the valve) and the fields kept for each.
+// Anything not listed here is ignored. Values are clamped by vlSafeVal.
+const VLOG_EVENT_FIELDS = {
+    cta_click:                    ['cta_label', 'cta_location', 'cta_variant', 'cta_in_article', 'cta_position_percent',
+                                   'cta_viewport_time_seconds', 'prior_cta_clicks_in_session', 'scroll_at_click'],
+    info_cta_click:               ['cta_label', 'cta_location', 'cta_destination_type'],
+    form_start:                   ['form_name', 'form_type'],
+    form_abandonment:             ['form_name', 'form_type', 'fields_interacted_count', 'time_in_form_ms', 'abandonment_reason'],
+    generate_lead:                ['form_name', 'form_type'],
+    assessment_score_interaction: ['assessment_name', 'assessment_category', 'items_completed', 'time_to_complete_seconds'],
+    embed_click:                  ['embed_id', 'track_label'],
+    embed_link_click:             ['embed_id', 'track_label'],
+    embed_form_field_focus:       ['embed_id', 'field_type'],
+    embed_form_submit:            ['embed_id']
+};
+const VLOG_CALENDLY_EVENTS = { 'calendly.date_and_time_selected': 'calendly_time_selected',
+                               'calendly.event_scheduled':        'calendly_scheduled' };
 
 let _vlSentExit = {};   // seq -> exited_ts_ms already queued from this page load
 let _vlSent     = 0;
+let _vlCtaBase  = null; // WeakMap el -> on-screen ms at this page's start (header CTAs persist across SPA pages)
 
 function _vlAllowed() {
     try {
@@ -2412,10 +2485,229 @@ function _vlAllowed() {
 }
 
 function _vlNum(v) { return (typeof v === 'number' && isFinite(v)) ? v : null; }
+function _vlInt(v, lo, hi) {
+    if (typeof v !== 'number' || !isFinite(v)) return null;
+    const r = Math.round(v);
+    return (r >= lo && r <= hi) ? r : null;
+}
 
-function _vlSlim(e) {
+// A string we are willing to send: clamped, and dropped (null) if it looks like an email address or a phone number.
+function vlSafeStr(v, max) {
+    if (typeof v !== 'string') return null;
+    const s = v.replace(/\s+/g, ' ').trim().slice(0, max || VLOG_STR_MAX);
+    if (!s) return null;
+    if (VLOG_EMAILISH_RE.test(s) || VLOG_PHONEISH_RE.test(s)) return null;
+    return s;
+}
+function _vlId(v) { return (typeof v === 'string' && VLOG_ID_RE.test(v)) ? v : null; }
+function _vlPath(v) {
+    if (typeof v !== 'string') return null;
+    const p = v.toLowerCase();
+    return VLOG_PATH_RE.test(p) ? p : null;
+}
+function vlSafeVal(v) {
+    if (typeof v === 'boolean') return v;
+    if (typeof v === 'number') return isFinite(v) ? Math.round(v * 100) / 100 : null;
+    return vlSafeStr(v, VLOG_STR_MAX);
+}
+
+function _vlBytes(s) {
+    try { if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(s).length; } catch (e) {}
+    try { return unescape(encodeURIComponent(s)).length; } catch (e2) { return s.length * 3; }
+}
+
+function _vlLatestSeq() {
+    const log = readJSON('local', VLOG_LS_LOG, []);
+    const last = (Array.isArray(log) && log.length) ? log[log.length - 1] : null;
+    return (last && typeof last.seq === 'number') ? { seq: last.seq, entered: _vlNum(last.entered_ts_ms) } : null;
+}
+
+// Append one interaction to the live page's event list. Never throws.
+function _vlPushEvent(name, params) {
+    try {
+        if (!_vlAllowed()) return false;
+        const live = _vlLatestSeq();
+        if (!live) return false;
+        const store = readJSON('local', VLOG_LS_EV, {}) || {};
+        const k = String(live.seq);
+        const list = Array.isArray(store[k]) ? store[k] : [];
+        if (list.length >= VLOG_EV_PER_PAGE) return false;
+        const ev = { e: name, t: (live.entered != null) ? Math.max(0, Date.now() - live.entered) : null };
+        if (params && typeof params === 'object') {
+            const p = {};
+            let any = false;
+            for (const f in params) {
+                if (!params.hasOwnProperty(f)) continue;
+                const v = vlSafeVal(params[f]);
+                if (v !== null) { p[f] = v; any = true; }
+            }
+            if (any) ev.p = p;
+        }
+        list.push(ev);
+        store[k] = list;
+        writeJSON('local', VLOG_LS_EV, store);
+        return true;
+    } catch (e) { return false; }
+}
+
+// Called from the GA4 valve wrapper (bootstrap footer) with the CLEANED payload of every dataLayer push.
+function recordVisitEvent(payload) {
+    try {
+        if (!payload || typeof payload !== 'object') return false;
+        const fields = VLOG_EVENT_FIELDS[payload.event];
+        if (!fields) return false;
+        const p = {};
+        for (let i = 0; i < fields.length; i++) if (payload[fields[i]] !== undefined) p[fields[i]] = payload[fields[i]];
+        return _vlPushEvent(payload.event, p);
+    } catch (e) { return false; }
+}
+
+// Link kind for the visit log's own click listener. Pure; exported for the harness.
+//   tel: -> phone_click {}            mailto: -> email_click {}
+//   another host -> outbound_click { domain }    a file -> file_click { ext }    anything else -> null
+function vlClassifyLink(href, ownHost) {
+    try {
+        const h = String(href || '').trim();
+        if (!h) return null;
+        const low = h.toLowerCase();
+        if (low.indexOf('tel:') === 0) return { e: 'phone_click', p: null };
+        if (low.indexOf('mailto:') === 0) return { e: 'email_click', p: null };
+        if (low.indexOf('javascript:') === 0 || low.charAt(0) === '#') return null;
+        const u = new URL(h, 'https://' + (ownHost || 'www.scienceworkshealth.com') + '/');
+        const host = u.hostname.toLowerCase();
+        if (!VLOG_HOSTS[host] && (u.protocol === 'https:' || u.protocol === 'http:')) {
+            const d = vlSafeStr(host, 80);
+            return d ? { e: 'outbound_click', p: { domain: d } } : null;
+        }
+        const m = u.pathname.match(VLOG_FILE_RE);
+        if (m) return { e: 'file_click', p: { ext: m[1].toLowerCase() } };
+        return null;
+    } catch (e) { return null; }
+}
+
+function _vlOnClick(ev) {
+    try {
+        const a = ev && ev.target && ev.target.closest ? ev.target.closest('a') : null;
+        if (!a) return;
+        const k = vlClassifyLink(a.getAttribute('href'), (window.location && window.location.hostname) || '');
+        if (k) _vlPushEvent(k.e, k.p);
+    } catch (e) { /* never crash the page */ }
+}
+
+// Calendly's embed posts { event: 'calendly.<name>', payload: {...} } to the page. Only the name is used.
+function _vlOnMessage(ev) {
+    try {
+        if (!ev || typeof ev.origin !== 'string') return;
+        if (!/^https:\/\/([a-z0-9-]+\.)*calendly\.com$/i.test(ev.origin)) return;
+        const d = ev.data;
+        const name = (d && typeof d === 'object') ? VLOG_CALENDLY_EVENTS[d.event] : null;
+        if (name) _vlPushEvent(name, null);
+    } catch (e) { /* never crash the page */ }
+}
+
+// Called from the bootstrap on every page (initial load and each SPA navigation), after initEntry().
+//   - on a session's FIRST page, keeps how the session started (referrer domain, campaign tags);
+//   - snapshots CTA on-screen totals so this page reports only its own time;
+//   - wires the click and Calendly listeners once per page load.
+function initVisitLog(referrer, utm) {
+    try {
+        if (typeof window === 'undefined') return;
+        const sess = (typeof getCurrentSessionContext === 'function') ? (getCurrentSessionContext() || {}) : {};
+        if (sess.session_id && sess.session_page_count === 1) {
+            const prev = readJSON('session', VLOG_SS_SRC, null);
+            if (!prev || prev.sid !== sess.session_id) {
+                const u = (utm && typeof utm === 'object') ? utm : {};
+                writeJSON('session', VLOG_SS_SRC, {
+                    sid: sess.session_id,
+                    ref_domain: vlSafeStr((typeof getReferrerDomain === 'function') ? getReferrerDomain(referrer || '') : '', 80),
+                    utm_source: vlSafeStr(u.utm_source, 80), utm_medium: vlSafeStr(u.utm_medium, 80),
+                    utm_campaign: vlSafeStr(u.utm_campaign, 80)
+                });
+            }
+        }
+        if (typeof WeakMap !== 'undefined' && typeof getCtaViewTotals === 'function') {
+            _vlCtaBase = new WeakMap();
+            const tot = getCtaViewTotals(Date.now()) || [];
+            for (let i = 0; i < tot.length; i++) if (tot[i] && tot[i].el) _vlCtaBase.set(tot[i].el, tot[i].ms || 0);
+        }
+        if (!window.__sw_vlog_listeners) {
+            window.__sw_vlog_listeners = true;
+            if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('click', _vlOnClick, true);
+            if (window.addEventListener) window.addEventListener('message', _vlOnMessage);
+        }
+    } catch (e) { /* never throw into bootstrap */ }
+}
+
+// This page's CTA on-screen time, minus what each CTA had already accrued when the page started.
+function _vlCtaViews() {
+    const out = [];
+    try {
+        if (typeof getCtaViewTotals !== 'function') return out;
+        const tot = getCtaViewTotals(Date.now()) || [];
+        for (let i = 0; i < tot.length && out.length < VLOG_MAX_CTA_VIEWS; i++) {
+            const c = tot[i];
+            if (!c) continue;
+            const base = (_vlCtaBase && c.el && _vlCtaBase.has(c.el)) ? _vlCtaBase.get(c.el) : 0;
+            const ms = Math.round((c.ms || 0) - base);
+            if (!(ms > 0)) continue;
+            out.push({ label: vlSafeStr(c.label, 60), location: vlSafeStr(c.location, 20),
+                       in_article: c.in_article === true, ms: ms });
+        }
+    } catch (e) {}
+    return out;
+}
+
+function _vlSections(e) {
+    const arr = Array.isArray(e.sections) ? e.sections : null;
+    if (!arr || !arr.length) return null;
+    const entered = _vlNum(e.entered_ts_ms);
+    const out = [];
+    for (let i = 0; i < arr.length && out.length < VLOG_MAX_SECTIONS; i++) {
+        const s = arr[i];
+        if (!s || typeof s !== 'object') continue;
+        const key = vlSafeStr(s.key, 80);
+        if (!key) continue;
+        const r = { key: key, label: vlSafeStr(s.label, 80),
+                    engaged_ms: _vlInt(s.engaged_dwell_ms, 0, 86400000),
+                    max_pct: _vlInt(s.max_visible_pct, 0, 100),
+                    entered: _vlInt(s.entered_count, 0, 10000),
+                    first_seen_ms: (entered != null && _vlNum(s.first_seen_ts) != null) ? _vlInt(s.first_seen_ts - entered, 0, 86400000) : null };
+        if (s.heading) r.heading = vlSafeStr(s.heading, 80);
+        if (s.treat) r.treat = vlSafeStr(s.treat, 40);
+        if (s.clin) r.clin = vlSafeStr(s.clin, 40);
+        out.push(r);
+    }
+    return out.length ? out : null;
+}
+
+function _vlSectionMeta(e) {
+    const m = e.section_meta;
+    if (!m || typeof m !== 'object') return null;
+    const entered = _vlNum(e.entered_ts_ms);
+    const tabs = [], jumps = [];
+    if (Array.isArray(m.tabs)) {
+        for (let i = 0; i < m.tabs.length && tabs.length < VLOG_MAX_TABS; i++) {
+            const t = m.tabs[i];
+            if (!t || typeof t !== 'object') continue;
+            tabs.push({ key: vlSafeStr(t.key, 80), group: vlSafeStr(t.group, 40), idx: _vlInt(t.idx, 0, 100),
+                        text: vlSafeStr(t.text, 40), engaged_ms: _vlInt(t.engaged, 0, 86400000) });
+        }
+    }
+    if (Array.isArray(m.jumps)) {
+        for (let i = 0; i < m.jumps.length && jumps.length < VLOG_MAX_JUMPS; i++) {
+            const j = m.jumps[i];
+            if (!j || typeof j !== 'object') continue;
+            jumps.push({ to: vlSafeStr(j.to, 40),
+                         t: (entered != null && _vlNum(j.ts) != null) ? _vlInt(j.ts - entered, 0, 86400000) : null });
+        }
+    }
+    return { attributed_ms: _vlInt(m.attributed_ms, 0, 86400000), unattributed_ms: _vlInt(m.unattributed_ms, 0, 86400000),
+             tabs: tabs.length ? tabs : null, jumps: jumps.length ? jumps : null };
+}
+
+function _vlSlim(e, events, ctaViews) {
     const sc = e.scroll;
-    return {
+    const r = {
         seq:              e.seq,
         session_id:       (typeof e.session_id === 'string') ? e.session_id : '',
         session_number:   _vlNum(e.session_number),
@@ -2430,6 +2722,52 @@ function _vlSlim(e) {
         revisit_index:    _vlNum(e.revisit_index),
         is_high_intent:   e.is_high_intent === true
     };
+    const secs = _vlSections(e);
+    if (secs) r.sections = secs;
+    const meta = _vlSectionMeta(e);
+    if (meta) r.section_meta = meta;
+    if (events && events.length) r.events = events;
+    if (ctaViews && ctaViews.length) r.cta_views = ctaViews;
+    return r;
+}
+
+// The current session, from storage only. null fields mean "not known" (for example a session that began before v2).
+function _vlSession() {
+    try {
+        const s = (typeof getCurrentSessionContext === 'function') ? (getCurrentSessionContext() || {}) : {};
+        if (!s.session_id) return null;
+        const src = readJSON('session', VLOG_SS_SRC, null);
+        const own = (src && src.sid === s.session_id) ? src : null;
+        const ft = (typeof getAllFirstTouchAttrs === 'function') ? (getAllFirstTouchAttrs() || {}) : {};
+        let tz = null;
+        try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) {}
+        return {
+            session_id:     _vlId(s.session_id),
+            session_number: _vlInt(s.session_number, 1, 100000),
+            started_ts_ms:  _vlNum(s.session_start_ts_ms),
+            entry_method:   vlSafeStr(s.entry_method, 40),
+            entry_page:     _vlPath(s.entry_page),
+            is_new_user:    s.is_new_user === true,
+            ref_domain:     own ? own.ref_domain : null,
+            utm_source:     own ? own.utm_source : null,
+            utm_medium:     own ? own.utm_medium : null,
+            utm_campaign:   own ? own.utm_campaign : null,
+            src_known:      !!own,
+            tz:             (typeof tz === 'string' && VLOG_TZ_RE.test(tz)) ? tz : null,
+            device_class:   vlSafeStr(ft.first_device_class, 20),
+            ft: {
+                traffic_source:   vlSafeStr(ft.first_traffic_source, 40),
+                utm_source:       vlSafeStr(ft.first_utm_source, 80),
+                utm_medium:       vlSafeStr(ft.first_utm_medium, 80),
+                utm_campaign:     vlSafeStr(ft.first_utm_campaign, 80),
+                landing_page:     _vlPath(ft.first_landing_page),
+                referrer_domain:  vlSafeStr(ft.first_referrer_domain, 80),
+                blog_post_viewed: vlSafeStr(ft.first_blog_post_viewed, 120),
+                service_viewed:   vlSafeStr(ft.first_service_viewed, 80),
+                clinician_viewed: vlSafeStr(ft.first_clinician_viewed, 80)
+            }
+        };
+    } catch (e) { return null; }
 }
 
 // Pure: choose what to send. Exported for the harness.
@@ -2460,6 +2798,58 @@ function pickVisitLogBatch(log, hwm) {
     return { entries: batch, hwm: newHwm };
 }
 
+// Pure: fit slimmed entries into the byte budget. Exported for the harness.
+//   slims: slimmed entries in send order; latestSeq: the page just left (never dropped); hwm / oldHwm: from the pick.
+//   Drops backlog entries from the highest seq down (they go on a later exit), then trims the latest entry's
+//   detail (events, CTA views, tabs and jumps, then sections). The high-water mark is lowered so it never covers
+//   an entry that was dropped. Returns { body, entries, hwm, dropped, trimmed } or null if even a bare entry
+//   cannot fit.
+function vlFitBatch(head, slims, latestSeq, hwm, oldHwm, budget) {
+    budget = budget || VLOG_BUDGET_BYTES;
+    const keep = slims.slice();
+    const dropped = [];
+    let trimmed = 0;
+    function body() { return JSON.stringify(Object.assign({}, head, { entries: keep })); }
+    let b = body();
+    while (_vlBytes(b) > budget) {
+        let idx = -1;
+        for (let i = keep.length - 1; i >= 0; i--) if (keep[i].seq !== latestSeq) { idx = i; break; }
+        if (idx >= 0) { dropped.push(keep[idx].seq); keep.splice(idx, 1); b = body(); continue; }
+        const L = keep.length ? keep[keep.length - 1] : null;
+        if (!L) return null;
+        if (L.events)               { delete L.events; }
+        else if (L.cta_views)       { delete L.cta_views; }
+        else if (L.section_meta)    { delete L.section_meta; }
+        else if (L.sections)        { delete L.sections; }
+        else return null;
+        trimmed++;
+        b = body();
+    }
+    if (!keep.length) return null;
+    let newHwm = hwm;
+    if (dropped.length) {
+        let minDropped = Infinity;
+        for (let i = 0; i < dropped.length; i++) if (dropped[i] < minDropped) minDropped = dropped[i];
+        newHwm = Math.max(oldHwm, Math.min(hwm, minDropped - 1));
+    }
+    return { body: b, entries: keep, hwm: newHwm, dropped: dropped.length, trimmed: trimmed };
+}
+
+// Drop stored events for pages that will never be sent again (seq <= hwm, other than the latest page).
+function _vlPruneEvents(hwm, latestSeq) {
+    try {
+        const store = readJSON('local', VLOG_LS_EV, null);
+        if (!store || typeof store !== 'object') return;
+        let changed = false;
+        for (const k in store) {
+            if (!store.hasOwnProperty(k)) continue;
+            const s = parseInt(k, 10);
+            if (!(s > hwm) && s !== latestSeq) { delete store[k]; changed = true; }
+        }
+        if (changed) writeJSON('local', VLOG_LS_EV, store);
+    } catch (e) {}
+}
+
 // Called from the bootstrap footer right after finalizeEntry(). Never throws.
 function flushVisitLog() {
     try {
@@ -2468,12 +2858,12 @@ function flushVisitLog() {
         const uid = safeGetLocal('sw_uid', null);
         if (!uid || !VLOG_UID_RE.test(uid)) return false;
         const log = readJSON('local', VLOG_LS_LOG, []);
-        const hwm = readJSON('local', VLOG_LS_HWM, -1);
+        let hwm = readJSON('local', VLOG_LS_HWM, -1);
         const pick = pickVisitLogBatch(log, hwm);
         if (!pick) return false;
+        if (typeof hwm !== 'number' || !isFinite(hwm)) hwm = -1;
         // Skip entries already sent from this page unless their exit time moved by >= 1 s:
-        // pagehide fires a few ms after visibilitychange->hidden and re-finalizes the entry
-        // (measured in the e2e run: every exit sent twice without this).
+        // pagehide fires a few ms after visibilitychange->hidden and re-finalizes the entry.
         const fresh = [];
         for (let i = 0; i < pick.entries.length; i++) {
             const e = pick.entries[i];
@@ -2481,18 +2871,26 @@ function flushVisitLog() {
             if (prev == null || Math.abs(e.exited_ts_ms - prev) >= VLOG_RESEND_MS) fresh.push(e);
         }
         if (!fresh.length) return false;
-        const body = JSON.stringify({
-            v: VLOG_SCHEMA,
-            sw_uid: uid,
-            sent_ts_ms: Date.now(),
-            entries: fresh.map(_vlSlim)
+        const latest = log[log.length - 1];
+        const latestSeq = (latest && typeof latest.seq === 'number') ? latest.seq : null;
+        const evStore = readJSON('local', VLOG_LS_EV, {}) || {};
+        const views = _vlCtaViews();
+        const slims = fresh.map(function (e) {
+            const evs = Array.isArray(evStore[String(e.seq)]) ? evStore[String(e.seq)] : null;
+            return _vlSlim(e, evs, (e.seq === latestSeq) ? views : null);
         });
-        const blob = new Blob([body], { type: 'text/plain;charset=UTF-8' });
+        const head = { v: VLOG_SCHEMA, sw_uid: uid, sent_ts_ms: Date.now() };
+        const sess = _vlSession();
+        if (sess) head.session = sess;
+        const fit = vlFitBatch(head, slims, latestSeq, pick.hwm, (hwm > pick.hwm ? -1 : hwm), VLOG_BUDGET_BYTES);
+        if (!fit) return false;
+        const blob = new Blob([fit.body], { type: 'text/plain;charset=UTF-8' });
         const queued = window.navigator.sendBeacon(VLOG_URL, blob);
         if (!queued) return false;          // browser refused (queue full): retry on the next exit
-        for (let i = 0; i < fresh.length; i++) _vlSentExit[fresh[i].seq] = fresh[i].exited_ts_ms;
+        for (let i = 0; i < fit.entries.length; i++) _vlSentExit[fit.entries[i].seq] = fit.entries[i].exited_ts_ms;
         _vlSent++;
-        writeJSON('local', VLOG_LS_HWM, pick.hwm);
+        writeJSON('local', VLOG_LS_HWM, fit.hwm);
+        _vlPruneEvents(fit.hwm, latestSeq);
         return true;
     } catch (e) { return false; }
 }
@@ -6069,6 +6467,8 @@ function initEmbedListener() {
         try { if (typeof initDwell === 'function') initDwell(); } catch (e) { /* non-fatal */ }
         try { if (typeof initScroll === 'function') initScroll(); } catch (e) { /* non-fatal */ }
         try { if (typeof initAttention === 'function') initAttention(); } catch (e) { /* non-fatal */ }  // WS-B Phase 3b
+        // VLOG r35 (2026-12-20): session source on a session's first page, CTA view baseline, click + Calendly listeners.
+        try { if (typeof initVisitLog === 'function') initVisitLog(referrer, utm); } catch (e) { /* non-fatal */ }
 
         // -- WS-B Phase 2: wire journey exit-flush ONCE per page load (mirrors the
         // sw-forms abandonment triple hook). visibilitychange->hidden = primary
@@ -6372,6 +6772,8 @@ function initEmbedListener() {
                     try {
                         if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
                             var __res = assertGa4Safe(payload.event, payload, __SW_GA4_VALVE_OPTS);
+                            // VLOG r35 (2026-12-20): the visit log copies allowlisted interactions AFTER the valve cleaned them.
+                            try { if (typeof recordVisitEvent === 'function') recordVisitEvent(__res.cleaned); } catch (e) {}
                             return __sw_real_dl_push(__res.cleaned);
                         }
                     } catch (e) {
