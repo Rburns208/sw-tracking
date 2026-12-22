@@ -59,7 +59,7 @@
 // the person.
 // ============================================================================
 
-var SW_PAGE_REGISTRY_VERSION = '2026-12-12.1';
+var SW_PAGE_REGISTRY_VERSION = '2026-12-21.1';
 
 var SW_PAGE_CATEGORIES = ["homepage", "blog_post", "info_landing", "contact", "careers", "service", "clinician", "assessment_tool", "tool", "team_directory", "content_hub", "professional", "logistics", "utility"];
 
@@ -81,7 +81,6 @@ var SW_PAGE_REGISTRY = {
     "/trauma": {"c": "service", "tpl": "service", "svc": {"service_name": "service_trauma_condition_hub", "service_category": "therapy", "rolls_up_to": "therapy_individual_adults", "service_variant": "condition_hub_trauma", "service_modality": "unassigned"}},
     "/insomnia": {"c": "service", "tpl": "service", "svc": {"service_name": "service_insomnia_condition_hub", "service_category": "therapy", "rolls_up_to": "therapy_individual_adults", "service_variant": "condition_hub_insomnia", "service_modality": "unassigned"}},
     "/medication-management": {"c": "service", "tpl": "service", "svc": {"service_name": "service_medication_management", "service_category": "referral", "rolls_up_to": "unassigned", "service_variant": "psychiatric_medication", "service_modality": "unassigned"}},
-    "/groups": {"c": "service", "tpl": "service", "svc": {"service_name": "service_groups", "service_category": "therapy", "rolls_up_to": "therapy_individual_adults", "service_variant": "group_program", "service_modality": "multiple_modalities"}},
     "/cbt-i-cbt-n": {"c": "service", "tpl": "service", "svc": {"service_name": "service_cbti_cbtn", "service_category": "therapy", "rolls_up_to": "therapy_individual_adults", "service_variant": "modality_page_sleep", "service_modality": "unassigned"}},
     "/integrated-care": {"c": "service", "tpl": "service", "svc": {"service_name": "service_integrated_care", "service_category": "therapy", "rolls_up_to": "integrated_care_multiple_services", "service_variant": "integrated_care", "service_modality": "unassigned"}},
     "/neuroaffirmingassessments-therapy": {"c": "service", "tpl": "service", "svc": {"service_name": "service_neuroaffirming_care", "service_category": "assessment", "rolls_up_to": "integrated_care_multiple_services", "service_variant": "assessment_and_therapy", "service_modality": "unassigned"}},
@@ -138,9 +137,9 @@ var SW_PAGE_FAMILIES = [
     {"prefix": "/mentalhealthscreening", "c": "utility", "auto": false, "dnr": "legacy screener path, 404 today; kept to mirror Clarity v3, BWT owns removal"}
 ];
 
-// Paths that 301 (Wix redirect table, read 2026-10-24). The page-list guard fails if the
+// Paths that 301 (Wix redirect table, read 2026-10-24; /groups measured 2026-12-21, moved here from the registry). The page-list guard fails if the
 // pages sitemap lists any of them (Review row 30). Not used at runtime for tracking.
-var SW_PAGE_REDIRECTS = {"/25162427": "/", "/25162427a": "/", "/adhd-autism-assessments": "/psychological-assessments", "/adhd-autism-assessments-25162427": "/psychological-assessments", "/adhd-autism-assessments-25162427a": "/psychological-assessments", "/book-online": "/contact", "/catherinecavin": "/abigail-jones", "/chronic-illness-disability": "/info/chronic-illness-and-medical-trauma-therapy-tennessee", "/copy-of-specialized-therapy": "/specialized-therapy", "/dr-kiesa-kelly": "/kiesakelly", "/draft-elements": "/", "/kathryn-wood": "/bailey-basham", "/kiesakelly1-1": "/kiesakelly", "/michele-bechor-phd": "/meet-us-1", "/scheduling": "/contact", "/services": "/specialized-therapy", "/trauma-ptsd-emdr": "/trauma", "/y-bocs": "/docs", "/service-page/shane-thrapp-adhd-ccsp": "/shane-thrapp"};
+var SW_PAGE_REDIRECTS = {"/25162427": "/", "/25162427a": "/", "/adhd-autism-assessments": "/psychological-assessments", "/adhd-autism-assessments-25162427": "/psychological-assessments", "/adhd-autism-assessments-25162427a": "/psychological-assessments", "/book-online": "/contact", "/catherinecavin": "/abigail-jones", "/chronic-illness-disability": "/info/chronic-illness-and-medical-trauma-therapy-tennessee", "/copy-of-specialized-therapy": "/specialized-therapy", "/dr-kiesa-kelly": "/kiesakelly", "/draft-elements": "/", "/groups": "/info/neurodivergent-affirming-therapy-in-tennessee", "/kathryn-wood": "/bailey-basham", "/kiesakelly1-1": "/kiesakelly", "/michele-bechor-phd": "/meet-us-1", "/scheduling": "/contact", "/services": "/specialized-therapy", "/trauma-ptsd-emdr": "/trauma", "/y-bocs": "/docs", "/service-page/shane-thrapp-adhd-ccsp": "/shane-thrapp"};
 var SW_PAGE_REDIRECT_DNR = {"/book-online": "booking flow (Clarity v3)", "/scheduling": "booking flow (Clarity v3)"};
 
 function swNormPath(p) {
@@ -256,6 +255,7 @@ const FORM_NAME_BY_ID = {
     'f763b0f8-7a7a-41d7-9b53-20e255b7fb54': 'ocd_inquiry',      // /ocd
     '05ac8c0a-a579-4fe0-b510-9011052bcfb7': 'trauma_inquiry',   // /trauma
     'a16374e8-f697-4621-83f9-a0f5e9397adf': 'research_inquiry', // /in-depth-research
+    '36f23520-c3fe-461a-bd0c-9d5b82365265': 'insomnia_inquiry', // /insomnia (r36 2026-12-21: was missing, so it sent no form_start / form_abandonment)
 
     // "Do you have questions?" forms — different UUIDs across page contexts
     '2195f02f-e8b3-44d9-a063-9a741cba6261': 'quick_questions',  // /contact, /emdr-bilateral-stimulation, /medication-management, /resources
@@ -310,6 +310,7 @@ const FORM_META = {
     ocd_inquiry:                   { form_type: 'inquiry',           lead_value_estimate: 250 },
     trauma_inquiry:                { form_type: 'inquiry',           lead_value_estimate: 250 },
     research_inquiry:              { form_type: 'inquiry',           lead_value_estimate: 250 },
+    insomnia_inquiry:              { form_type: 'inquiry',           lead_value_estimate: 250 },
 
     // "Do you have questions?" generic Q&A forms
     quick_questions:               { form_type: 'inquiry',           lead_value_estimate: 250 },
@@ -914,6 +915,15 @@ function getCtaViewTotals(now) {
             out.push({ el: el, label: cta.label || '', location: cta.location || '', in_article: __sw_isInArticle(el), ms: ms });
         }
     } catch (e) { /* never crash the page */ }
+    return out;
+}
+
+// r36 (2026-12-21): where a link sits, for the visit log's internal_link_click. position_percent and in_article use
+// the CTA click's own functions. in_text is set on blog posts only: true inside the post body, false elsewhere
+// (on a post, in_article is also true for the blog category menu above the article and the related posts below it).
+function getLinkPlace(el) {
+    const out = { position_percent: __sw_getCtaPositionPercent(el), in_article: __sw_isInArticle(el) };
+    if (__sw_isPostPath()) out.in_text = !!(el.closest && el.closest('[data-hook="post-description"]'));
     return out;
 }
 
@@ -2389,16 +2399,28 @@ function getAttentionMeta(now) {
 // form values, typed text, link query strings, Calendly invitee data and screener
 // answers are never read. It never pushes to GA4 (two-store rule).
 //
+// r36 (2026-12-21, UBA-HQ order action 15; Ryan approved plan and build 12-21 16:17 CT):
+//   - form_abandonment also carries the last field touched (label, position, field uuid, entered or not),
+//     form_start and form_abandonment say whether the first event was a real browser event. sw-forms.js hands
+//     these to this module directly (pushWithVisitExtra / recordVisitOnly): they never enter the dataLayer.
+//   - internal_link_click: a click on a link to another page of our own site: target path (no query, no
+//     hash), position on the page, in_article (same test as the CTA click) and, on posts, in_text (inside the
+//     post body). A click already recorded as a CTA click is not recorded again.
+//   - the Claude app's built-in browser (user agent contains "Claude/") is not recorded.
+//   - two tabs, or the back button: interactions, CTA time and the re-send belong to THIS page's own journey entry
+//     (sw-journey's live seq), not to whichever page was opened last in any tab. This page's interactions are also kept
+//     in memory, so another tab clearing the shared store cannot make a later send overwrite the row with fewer of them.
+//
 // WHEN IT SENDS: right after sw-journey's finalizeEntry() on each page exit
 // (visibilitychange->hidden, pagehide, sw:navigate; wired in the bootstrap
 // footer). One navigator.sendBeacon per exit, text/plain so the browser sends
 // no CORS preflight. Fire-and-forget: a lost beacon loses that update only.
 //   - backlog: every CLOSED entry with seq > the high-water mark (sw_vlog_hwm),
 //     oldest first, at most 10 per beacon (v1: 25; v2 records are larger);
-//   - the latest entry is always re-sent, so a hidden->visible->hidden cycle
+//   - this page's own entry is always re-sent, so a hidden->visible->hidden cycle
 //     updates its dwell and events (the server overwrites the same doc id);
 //   - BYTE BUDGET: a body over 56,000 bytes drops backlog entries from the top
-//     (they go on the next exit) and then trims the latest entry's detail, so a
+//     (they go on the next exit) and then trims this page's own detail, so a
 //     beacon never meets the browser's 64 KB limit; the high-water mark only
 //     covers what was actually queued;
 //   - an entry already queued from this page is sent again only if its exit
@@ -2409,6 +2431,7 @@ function getAttentionMeta(now) {
 //   window.__SW_JOURNEY_ENABLED === false   (journey capture is off)
 //   navigator.globalPrivacyControl === true (GPC opt-out signal)
 //   navigator.webdriver === true            (automated browsers)
+//   the user agent contains "Claude/"       (the Claude app's built-in browser; r36)
 //   Wix consent policy says analytics === false
 //   host is not www.scienceworkshealth.com / scienceworkshealth.com
 //   no valid sw_uid, or no sendBeacon support.
@@ -2442,6 +2465,9 @@ const VLOG_FILE_RE       = /\.(pdf|docx?|xlsx?|pptx?|csv|zip|txt|rtf)$/i;
 const VLOG_ID_RE         = /^[A-Za-z0-9_.:\-]{1,64}$/;
 const VLOG_PATH_RE       = /^\/[a-z0-9\-._~%\/]{0,199}$/;   // same alphabet as the server's PATH_RE; no query, no '@'
 
+const VLOG_FIELD_ID_RE   = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;   // a Wix form field uuid (r36)
+const VLOG_CLAUDE_UA_RE  = /\bClaude\//;
+
 // Interactions copied from the GA4-bound dataLayer (after the valve) and the fields kept for each.
 // Anything not listed here is ignored. Values are clamped by vlSafeVal.
 const VLOG_EVENT_FIELDS = {
@@ -2457,11 +2483,20 @@ const VLOG_EVENT_FIELDS = {
     embed_form_field_focus:       ['embed_id', 'field_type'],
     embed_form_submit:            ['embed_id']
 };
+// r36: keys sw-forms.js hands over directly, beside the dataLayer copy. Never read from the dataLayer payload.
+const VLOG_EXTRA_FIELDS = {
+    form_start:                   ['first_input_trusted'],
+    form_abandonment:             ['last_field_label', 'last_field_index', 'field_count', 'last_field_id', 'last_field_had_input',
+                                   'first_input_trusted', 'abandon_seq']
+};
 const VLOG_CALENDLY_EVENTS = { 'calendly.date_and_time_selected': 'calendly_time_selected',
                                'calendly.event_scheduled':        'calendly_scheduled' };
 
 let _vlSentExit = {};   // seq -> exited_ts_ms already queued from this page load
 let _vlSent     = 0;
+let _vlOwnEv    = null; // r36: { seq, list } interactions of this page
+let _vlExtra    = null; // r36: { e, p } while pushWithVisitExtra() runs its push
+let _vlCtaSeen  = false; // r36: a CTA event was recorded for the click being handled
 let _vlCtaBase  = null; // WeakMap el -> on-screen ms at this page's start (header CTAs persist across SPA pages)
 
 function _vlAllowed() {
@@ -2474,6 +2509,7 @@ function _vlAllowed() {
         const nav = window.navigator || {};
         if (nav.globalPrivacyControl === true) return false;
         if (nav.webdriver === true) return false;
+        if (VLOG_CLAUDE_UA_RE.test(String(nav.userAgent || ''))) return false;
         if (typeof nav.sendBeacon !== 'function') return false;
         const cpm = window.consentPolicyManager;
         if (cpm && typeof cpm.getCurrentConsentPolicy === 'function') {
@@ -2505,6 +2541,12 @@ function _vlPath(v) {
     const p = v.toLowerCase();
     return VLOG_PATH_RE.test(p) ? p : null;
 }
+// Exact-format keys: a uuid or a path often holds a digit run the phone-shape test would blank.
+function _vlKeyVal(k, v) {
+    if (k === 'last_field_id') return (typeof v === 'string' && VLOG_FIELD_ID_RE.test(v)) ? v : null;
+    if (k === 'target_path') return _vlPath(v);
+    return vlSafeVal(v);
+}
 function vlSafeVal(v) {
     if (typeof v === 'boolean') return v;
     if (typeof v === 'number') return isFinite(v) ? Math.round(v * 100) / 100 : null;
@@ -2516,29 +2558,36 @@ function _vlBytes(s) {
     try { return unescape(encodeURIComponent(s)).length; } catch (e2) { return s.length * 3; }
 }
 
-function _vlLatestSeq() {
-    const log = readJSON('local', VLOG_LS_LOG, []);
-    const last = (Array.isArray(log) && log.length) ? log[log.length - 1] : null;
-    return (last && typeof last.seq === 'number') ? { seq: last.seq, entered: _vlNum(last.entered_ts_ms) } : null;
+// r36: this page's own journey entry (sw-journey's _jLiveSeq, same scope in the bundle). The newest entry in the log can
+// belong to another tab, or to the page the visitor just came back from. null when the entry is no longer in the log;
+// the newest entry only when there is no live seq at all.
+function _vlOwnEntry(log) {
+    if (!Array.isArray(log) || !log.length) return null;
+    const own = (typeof _jLiveSeq === 'number') ? _jLiveSeq : null;
+    if (own === null) { const last = log[log.length - 1]; return (last && typeof last.seq === 'number') ? last : null; }
+    for (let i = log.length - 1; i >= 0; i--) if (log[i] && log[i].seq === own) return log[i];
+    return null;
 }
 
-// Append one interaction to the live page's event list. Never throws.
+// Append one interaction to this page's event list. Never throws.
 function _vlPushEvent(name, params) {
     try {
         if (!_vlAllowed()) return false;
-        const live = _vlLatestSeq();
+        const live = _vlOwnEntry(readJSON('local', VLOG_LS_LOG, []));
         if (!live) return false;
         const store = readJSON('local', VLOG_LS_EV, {}) || {};
         const k = String(live.seq);
-        const list = Array.isArray(store[k]) ? store[k] : [];
+        if (!_vlOwnEv || _vlOwnEv.seq !== live.seq) _vlOwnEv = { seq: live.seq, list: Array.isArray(store[k]) ? store[k] : [] };
+        const list = _vlOwnEv.list;
         if (list.length >= VLOG_EV_PER_PAGE) return false;
-        const ev = { e: name, t: (live.entered != null) ? Math.max(0, Date.now() - live.entered) : null };
+        const entered = _vlNum(live.entered_ts_ms);
+        const ev = { e: name, t: (entered != null) ? Math.max(0, Date.now() - entered) : null };
         if (params && typeof params === 'object') {
             const p = {};
             let any = false;
             for (const f in params) {
                 if (!params.hasOwnProperty(f)) continue;
-                const v = vlSafeVal(params[f]);
+                const v = _vlKeyVal(f, params[f]);
                 if (v !== null) { p[f] = v; any = true; }
             }
             if (any) ev.p = p;
@@ -2556,9 +2605,36 @@ function recordVisitEvent(payload) {
         if (!payload || typeof payload !== 'object') return false;
         const fields = VLOG_EVENT_FIELDS[payload.event];
         if (!fields) return false;
+        if (payload.event === 'cta_click' || payload.event === 'info_cta_click') _vlCtaSeen = true;
         const p = {};
         for (let i = 0; i < fields.length; i++) if (payload[fields[i]] !== undefined) p[fields[i]] = payload[fields[i]];
+        if (_vlExtra && _vlExtra.e === payload.event) _vlCopyExtra(p, payload.event, _vlExtra.p);
         return _vlPushEvent(payload.event, p);
+    } catch (e) { return false; }
+}
+
+function _vlCopyExtra(p, name, extra) {
+    const keys = VLOG_EXTRA_FIELDS[name] || [];
+    if (!extra) return;
+    for (let i = 0; i < keys.length; i++) if (extra[keys[i]] !== undefined) p[keys[i]] = extra[keys[i]];
+}
+
+// r36: run a dataLayer push whose visit-log copy also carries `extra` (allowlisted keys only). `extra` itself never
+// reaches the dataLayer. The push always runs, whatever happens here.
+function pushWithVisitExtra(name, extra, pushFn) {
+    _vlExtra = { e: name, p: extra };
+    try { pushFn(); } finally { _vlExtra = null; }
+}
+
+// r36: record an interaction in the visit log and nowhere else.
+function recordVisitOnly(name, params, extra) {
+    try {
+        const fields = VLOG_EVENT_FIELDS[name];
+        if (!fields) return false;
+        const p = {};
+        for (let i = 0; i < fields.length; i++) if (params && params[fields[i]] !== undefined) p[fields[i]] = params[fields[i]];
+        _vlCopyExtra(p, name, extra);
+        return _vlPushEvent(name, p);
     } catch (e) { return false; }
 }
 
@@ -2585,7 +2661,48 @@ function vlClassifyLink(href, ownHost) {
     } catch (e) { return null; }
 }
 
+// r36: the path of a link to ANOTHER page of our own site, else null (another host, a file, tel / mailto, a hash or
+// query change on the page itself, or a path our path format does not accept). Pure; exported for the harness.
+function vlOwnLinkPath(href, pageUrl) {
+    try {
+        const h = String(href || '').trim();
+        if (!h || h.charAt(0) === '#') return null;
+        const base = new URL(pageUrl || 'https://www.scienceworkshealth.com/');
+        const u = new URL(h, base);
+        if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+        if (!VLOG_HOSTS[u.hostname.toLowerCase()] || VLOG_FILE_RE.test(u.pathname)) return null;
+        const norm = function (p) { return p.toLowerCase().replace(/\/+$/, '') || '/'; };
+        const to = norm(u.pathname);
+        return (to === norm(base.pathname)) ? null : _vlPath(to);
+    } catch (e) { return null; }
+}
+
+// r36: registered LAST among the document click listeners (initVisitLinkClicks), so _vlCtaSeen already says whether
+// this same click was recorded as a CTA click.
+function _vlOnOwnLink(ev) {
+    try {
+        if (_vlCtaSeen) return;
+        const a = ev && ev.target && ev.target.closest ? ev.target.closest('a') : null;
+        if (!a) return;
+        const to = vlOwnLinkPath(a.getAttribute('href'), (window.location && window.location.href) || '');
+        if (!to) return;
+        const place = (typeof getLinkPlace === 'function') ? (getLinkPlace(a) || {}) : {};
+        _vlPushEvent('internal_link_click', { target_path: to, position_percent: place.position_percent,
+                                              in_article: place.in_article, in_text: place.in_text });
+    } catch (e) { /* never crash the page */ }
+}
+
+// Called at the END of every bootstrap run; wires once.
+function initVisitLinkClicks() {
+    try {
+        if (typeof document === 'undefined' || !document.addEventListener || window.__sw_vlog_links) return;
+        window.__sw_vlog_links = true;
+        document.addEventListener('click', _vlOnOwnLink, true);
+    } catch (e) { /* never throw into bootstrap */ }
+}
+
 function _vlOnClick(ev) {
+    _vlCtaSeen = false;   // first document click listener: a new click starts here
     try {
         const a = ev && ev.target && ev.target.closest ? ev.target.closest('a') : null;
         if (!a) return;
@@ -2770,9 +2887,9 @@ function _vlSession() {
     } catch (e) { return null; }
 }
 
-// Pure: choose what to send. Exported for the harness.
+// Pure: choose what to send. Exported for the harness. own: this page's entry in the log (default: the newest one).
 //   returns { entries: [...original entries], hwm: newHighWaterMark } or null
-function pickVisitLogBatch(log, hwm) {
+function pickVisitLogBatch(log, hwm, own) {
     if (!Array.isArray(log) || !log.length) return null;
     let maxSeq = -1;
     for (let i = 0; i < log.length; i++) {
@@ -2790,21 +2907,21 @@ function pickVisitLogBatch(log, hwm) {
     const batch = backlog.slice(0, VLOG_BATCH_CAP);
     let newHwm = hwm;
     for (let i = 0; i < batch.length; i++) if (batch[i].seq > newHwm) newHwm = batch[i].seq;
-    const latest = log[log.length - 1];
-    if (latest && typeof latest.seq === 'number' && latest.exited_ts_ms != null && batch.indexOf(latest) === -1) {
-        batch.push(latest);   // re-send the page just left (updated dwell); hwm not advanced past the backlog
+    const mine = (own === undefined) ? log[log.length - 1] : own;
+    if (mine && typeof mine.seq === 'number' && mine.exited_ts_ms != null && batch.indexOf(mine) === -1) {
+        batch.push(mine);   // re-send the page just left (updated dwell); hwm not advanced past the backlog
     }
     if (!batch.length) return null;
     return { entries: batch, hwm: newHwm };
 }
 
 // Pure: fit slimmed entries into the byte budget. Exported for the harness.
-//   slims: slimmed entries in send order; latestSeq: the page just left (never dropped); hwm / oldHwm: from the pick.
-//   Drops backlog entries from the highest seq down (they go on a later exit), then trims the latest entry's
+//   slims: slimmed entries in send order; ownSeq: the page being left (never dropped); hwm / oldHwm: from the pick.
+//   Drops backlog entries from the highest seq down (they go on a later exit), then trims that page's
 //   detail (events, CTA views, tabs and jumps, then sections). The high-water mark is lowered so it never covers
 //   an entry that was dropped. Returns { body, entries, hwm, dropped, trimmed } or null if even a bare entry
 //   cannot fit.
-function vlFitBatch(head, slims, latestSeq, hwm, oldHwm, budget) {
+function vlFitBatch(head, slims, ownSeq, hwm, oldHwm, budget) {
     budget = budget || VLOG_BUDGET_BYTES;
     const keep = slims.slice();
     const dropped = [];
@@ -2813,7 +2930,7 @@ function vlFitBatch(head, slims, latestSeq, hwm, oldHwm, budget) {
     let b = body();
     while (_vlBytes(b) > budget) {
         let idx = -1;
-        for (let i = keep.length - 1; i >= 0; i--) if (keep[i].seq !== latestSeq) { idx = i; break; }
+        for (let i = keep.length - 1; i >= 0; i--) if (keep[i].seq !== ownSeq) { idx = i; break; }
         if (idx >= 0) { dropped.push(keep[idx].seq); keep.splice(idx, 1); b = body(); continue; }
         const L = keep.length ? keep[keep.length - 1] : null;
         if (!L) return null;
@@ -2835,8 +2952,8 @@ function vlFitBatch(head, slims, latestSeq, hwm, oldHwm, budget) {
     return { body: b, entries: keep, hwm: newHwm, dropped: dropped.length, trimmed: trimmed };
 }
 
-// Drop stored events for pages that will never be sent again (seq <= hwm, other than the latest page).
-function _vlPruneEvents(hwm, latestSeq) {
+// Drop stored events for pages that will never be sent again (seq <= hwm, other than this page and the newest one).
+function _vlPruneEvents(hwm, ownSeq, latestSeq) {
     try {
         const store = readJSON('local', VLOG_LS_EV, null);
         if (!store || typeof store !== 'object') return;
@@ -2844,7 +2961,7 @@ function _vlPruneEvents(hwm, latestSeq) {
         for (const k in store) {
             if (!store.hasOwnProperty(k)) continue;
             const s = parseInt(k, 10);
-            if (!(s > hwm) && s !== latestSeq) { delete store[k]; changed = true; }
+            if (!(s > hwm) && s !== ownSeq && s !== latestSeq) { delete store[k]; changed = true; }
         }
         if (changed) writeJSON('local', VLOG_LS_EV, store);
     } catch (e) {}
@@ -2859,7 +2976,8 @@ function flushVisitLog() {
         if (!uid || !VLOG_UID_RE.test(uid)) return false;
         const log = readJSON('local', VLOG_LS_LOG, []);
         let hwm = readJSON('local', VLOG_LS_HWM, -1);
-        const pick = pickVisitLogBatch(log, hwm);
+        const own = _vlOwnEntry(log);
+        const pick = pickVisitLogBatch(log, hwm, own);
         if (!pick) return false;
         if (typeof hwm !== 'number' || !isFinite(hwm)) hwm = -1;
         // Skip entries already sent from this page unless their exit time moved by >= 1 s:
@@ -2871,18 +2989,18 @@ function flushVisitLog() {
             if (prev == null || Math.abs(e.exited_ts_ms - prev) >= VLOG_RESEND_MS) fresh.push(e);
         }
         if (!fresh.length) return false;
-        const latest = log[log.length - 1];
-        const latestSeq = (latest && typeof latest.seq === 'number') ? latest.seq : null;
+        const ownSeq = own ? own.seq : null;
         const evStore = readJSON('local', VLOG_LS_EV, {}) || {};
         const views = _vlCtaViews();
         const slims = fresh.map(function (e) {
-            const evs = Array.isArray(evStore[String(e.seq)]) ? evStore[String(e.seq)] : null;
-            return _vlSlim(e, evs, (e.seq === latestSeq) ? views : null);
+            const evs = (_vlOwnEv && _vlOwnEv.seq === e.seq) ? _vlOwnEv.list
+                      : Array.isArray(evStore[String(e.seq)]) ? evStore[String(e.seq)] : null;
+            return _vlSlim(e, evs, (e.seq === ownSeq) ? views : null);
         });
         const head = { v: VLOG_SCHEMA, sw_uid: uid, sent_ts_ms: Date.now() };
         const sess = _vlSession();
         if (sess) head.session = sess;
-        const fit = vlFitBatch(head, slims, latestSeq, pick.hwm, (hwm > pick.hwm ? -1 : hwm), VLOG_BUDGET_BYTES);
+        const fit = vlFitBatch(head, slims, ownSeq, pick.hwm, (hwm > pick.hwm ? -1 : hwm), VLOG_BUDGET_BYTES);
         if (!fit) return false;
         const blob = new Blob([fit.body], { type: 'text/plain;charset=UTF-8' });
         const queued = window.navigator.sendBeacon(VLOG_URL, blob);
@@ -2890,7 +3008,8 @@ function flushVisitLog() {
         for (let i = 0; i < fit.entries.length; i++) _vlSentExit[fit.entries[i].seq] = fit.entries[i].exited_ts_ms;
         _vlSent++;
         writeJSON('local', VLOG_LS_HWM, fit.hwm);
-        _vlPruneEvents(fit.hwm, latestSeq);
+        const newest = log[log.length - 1];
+        _vlPruneEvents(fit.hwm, ownSeq, newest && newest.seq);
         return true;
     } catch (e) { return false; }
 }
@@ -4164,6 +4283,7 @@ function applyTreatmentCredits(sections, cfg, prims, floorMs, already) {
 
         // ---- service-specific 4-field forms (Name/Email/Phone/"How can we help?") ----
         ocd_inquiry:         { expects: { name: true,  email: true,  phone: true,  message: true  }, override: {} },
+        insomnia_inquiry:    { expects: { name: true,  email: true,  phone: true,  message: true  }, override: {} },   // r36
         trauma_inquiry:      { expects: { name: true,  email: true,  phone: true,  message: true  }, override: {} },
         research_inquiry:    { expects: { name: true,  email: true,  phone: true,  message: true  }, override: {} },
 
@@ -5307,11 +5427,17 @@ const PII_VALUE_PATTERNS = [
 // existing non-PII behavior. The hard PII denylist (§A: leadName/leadEmail/
 // leadPhone/leadMessage) is UNTOUCHED — a key named lead_* is still blocked by
 // E.1 regardless of this exemption; only the §B value-shape scan is skipped for
-// these two explicitly-pseudonymous keys.
+// these explicitly-pseudonymous keys.
+//
+// sw_uid (r36, 2026-12-21; found by the rev 36 review): our own random id `u_<uuid>`. In about 9 of 100 random uuids the
+// digits run long enough, hyphens skipped, to look like a phone number, so every GA4 event of those visitors went out
+// without its join key, for good. Same reason as session_id; the exemption is by exact value shape.
 const VALUE_SCAN_EXEMPT_KEYS = new Set([
     'session_id',
     'sw_session_id',
 ]);
+// The value is still checked: only the exact shape of our own id skips the scan, so nothing else can ride under this key.
+const SW_UID_VALUE_RE = /^u_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // ----- §C. Inference GA4 posture (the DEFERRED Ryan decision lands here) ------
 // W0-1 confirmed the scoring ledger is DORMANT, so `primary_topic_cluster` is
@@ -5427,7 +5553,8 @@ function assertGa4Safe(eventName, payload, opts) {
         }
 
         // E.2 — value-shape PII scan (defense-in-depth).
-        if (cfg.valueScan && typeof val === 'string' && !VALUE_SCAN_EXEMPT_KEYS.has(lower)) {
+        if (cfg.valueScan && typeof val === 'string' && !VALUE_SCAN_EXEMPT_KEYS.has(lower)
+            && !(lower === 'sw_uid' && SW_UID_VALUE_RE.test(val))) {
             const hit = _piiValueHit(val);
             if (hit) {
                 violations.push({ key: key, reason: 'pii_value_' + hit, via: 'value_scan' });
@@ -5564,6 +5691,21 @@ function __resetValveCountersForTest() {
 //                               lead_value_estimate, service_context,
 //                               click_ts_ms }
 //
+// r36 (2026-12-21, UBA-HQ order action 15): form_abandonment also says WHICH field the visitor was in
+// (configured label, position, Wix field uuid, whether anything was entered), never what was typed. These
+// keys go to the visit log only, not to the dataLayer / GA4 (pushWithVisitExtra in sw-visit-log.js).
+//   - the label is read from Wix's own label element, NEVER from the input, its value or its placeholder;
+//   - for a dropdown, the date picker or a file field, "entered" means opened or clicked: what was picked is not read;
+//   - abandon_seq numbers the abandonments of this tab session (1, 2, ...);
+//   - a visitor who switches tabs, comes back and types again gets a second visit-log row with a higher
+//     abandon_seq (visit log only; GA4 keeps one event per form start, as before);
+//   - a record copied into a new tab (browsers clone sessionStorage) no longer fires from that tab;
+//   - a record left by an earlier page load never fires, not even after a submit that did not go through;
+//   - a click on a button inside a field (State and Subject dropdowns, the phone field's country code, the calendar) is
+//     no longer taken for the submit button, which used to hide an abandonment in the 10 s after it;
+//   - a submit is credited to the form whose button was clicked, on a page with two forms too;
+//   - an in-site page change fires while the form's page is still current, so the row sits on that page.
+//
 // The `_sw_attribution_source` debug dimension on generate_lead lets us
 // separate well-attributed leads from confirmation-page fallbacks in GA4.
 // ============================================================================
@@ -5571,7 +5713,17 @@ function __resetValveCountersForTest() {
 const SW_FORM_ACTIVE_KEY         = 'sw_form_active';
 const SW_FORM_PENDING_SUBMIT_KEY = 'sw_form_pending_submit';
 const SW_FORM_SUBMIT_WINDOW_MS   = 10000;   // submit-click -> /confirmation nav budget
+const SW_FORM_SUBMIT_SETTLE_MS   = 3000;    // r36: a click inside a field this soon after a submit is not a new attempt
 const SW_FORM_ABANDON_MIN_AGE_MS = 1500;    // ignore abandonments under 1.5s (page churn)
+const SW_FORM_ABANDON_N_KEY      = 'sw_form_abandon_n';   // r36: abandonments so far in this tab session
+const SW_FORM_FIELD_SEL          = '[data-field-type]';
+const SW_FORM_SUBMIT_TYPE        = 'SUBMIT_BUTTON';
+const SW_FORM_FIELD_UUID_RE      = /^form-field-(?:input|label)-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
+const SW_FORM_LABEL_MAX          = 40;
+
+// r36, in memory on purpose (a cloned tab gets the sessionStorage record but not these):
+let _swFormOwned  = 0;       // ts_ms of the active record this page load wrote; 0 = none (a record with another ts_ms is not ours)
+let _swFormPaused = null;    // the record as it stood when an abandonment fired; reopened if typing resumes
 
 // ----- Helpers -----------------------------------------------------------
 
@@ -5614,11 +5766,100 @@ function buildFormServiceContext() {
     };
 }
 
+// ----- r36: which field --------------------------------------------------
+function _swFormPath() {
+    return ((window.location && window.location.pathname) || '').toLowerCase().replace(/\/$/, '') || '/';
+}
+
+// Wix wraps every field, and the submit button, in one element with data-field-type (all 18 live forms, 2026-12-21).
+// The field an element belongs to, or null: the submit button, the form's own padding, or markup without wrappers. No
+// guessing from other attributes: a dropdown has no form-field-input id, so counting ids gave wrong positions.
+function _swFieldOf(containerEl, target) {
+    let el = (target && target.closest) ? target.closest(SW_FORM_FIELD_SEL) : null;
+    if (!el || !containerEl.contains(el)) return null;
+    for (let up = el.parentElement && el.parentElement.closest(SW_FORM_FIELD_SEL); up && containerEl.contains(up);
+         up = up.parentElement && up.parentElement.closest(SW_FORM_FIELD_SEL)) el = up;
+    return (el.getAttribute('data-field-type') === SW_FORM_SUBMIT_TYPE) ? null : el;
+}
+
+// The Wix field uuid: from the input's id, or (dropdowns) from the label the control points at.
+function _swFieldUuid(fieldEl) {
+    const inp = fieldEl.querySelector('[id^="form-field-input-"]');
+    const lab = inp ? null : fieldEl.querySelector('[aria-labelledby^="form-field-label-"]');
+    const m = (inp ? inp.id : lab ? lab.getAttribute('aria-labelledby') : '').match(SW_FORM_FIELD_UUID_RE);
+    return m ? m[1].toLowerCase() : '';
+}
+
+// The configured label of one field: the element Wix gives the id form-field-label-<field uuid>..., never the input, its
+// value, its placeholder or a dropdown's chosen option. The required-field asterisk (aria-hidden) is left out.
+// 'unlabeled' when there is none; '' when the text looks like an email address or a phone number.
+function _swFieldLabel(containerEl, fieldEl, uuid) {
+    const lab = uuid ? containerEl.querySelector('[id^="form-field-label-' + uuid + '"]') : null;
+    if (!lab || lab.contains(fieldEl) || lab.querySelector('input, textarea, select, button')) return 'unlabeled';
+    let txt = '';
+    for (let n = lab.firstChild; n; n = n.nextSibling) {
+        if (n.nodeType === 1 && n.getAttribute('aria-hidden') === 'true') continue;
+        txt += n.textContent || '';
+    }
+    txt = txt.replace(/\s+/g, ' ').trim().toLowerCase();
+    if (!txt) return 'unlabeled';
+    const safe = (typeof vlSafeStr === 'function') ? vlSafeStr(txt, 400) : null;
+    return safe ? safe.slice(0, SW_FORM_LABEL_MAX).trim() : '';
+}
+
+// Which field an event happened in: id, label, position and how many fields the form shows. null when not in a field.
+function _swFieldInfo(containerEl, target) {
+    try {
+        const el = _swFieldOf(containerEl, target);
+        if (!el) return null;
+        const all = containerEl.querySelectorAll(SW_FORM_FIELD_SEL);
+        let index = 0, count = 0;
+        for (let i = 0; i < all.length; i++) {
+            if (_swFieldOf(containerEl, all[i]) !== all[i]) continue;
+            count++;
+            if (all[i] === el) index = count;
+        }
+        const uuid = _swFieldUuid(el);
+        return { id: uuid, label: _swFieldLabel(containerEl, el, uuid), index: index, count: count };
+    } catch (e) { /* never crash the page */ }
+    return null;
+}
+
+// Remember the field on the active record. isInput: something was entered (an input / change event), or a button inside
+// the field was clicked (dropdowns, the date and time picker, file upload).
+function noteFormField(containerEl, ev, isInput) {
+    try {
+        const active = readJSON('session', SW_FORM_ACTIVE_KEY, null);
+        if (!active || active.ts_ms !== _swFormOwned || active.form_id !== containerEl.id) return;
+        const f = _swFieldInfo(containerEl, ev && ev.target);
+        if (f) {
+            active.last_field = f;
+            if (isInput) {
+                const done = active.fields_entered || [];
+                const k = f.id || String(f.index);
+                if (done.indexOf(k) === -1) done.push(k);
+                active.fields_entered = done;
+            }
+        }
+        if (isInput && active.first_input_trusted === undefined && ev && typeof ev.isTrusted === 'boolean') {
+            active.first_input_trusted = ev.isTrusted;
+        }
+        if (f || isInput) writeJSON('session', SW_FORM_ACTIVE_KEY, active);
+    } catch (e) { /* never crash the page */ }
+}
+
+// Push to the dataLayer as before, and hand `extra` to the visit log's copy of the same event only.
+function _swPushForm(name, params, extra) {
+    if (typeof pushWithVisitExtra === 'function') pushWithVisitExtra(name, extra, function () { sw_push(name, params); });
+    else sw_push(name, params);
+}
+
 // ----- form_start --------------------------------------------------------
 // In-memory per-page-load dedupe — form_start fires at most once per
 // form_id. A fresh page load clears this flag by nature.
-function handleFormStart(containerEl) {
-    if (!containerEl || containerEl.__sw_form_started) return;
+function handleFormStart(containerEl, ev) {
+    if (!containerEl) return;
+    if (containerEl.__sw_form_started) { _swReopenForm(containerEl, ev); return; }
     const formName = resolveFormName(containerEl);
     if (!formName) return;  // registered-UUIDs only
     containerEl.__sw_form_started = true;
@@ -5627,10 +5868,12 @@ function handleFormStart(containerEl) {
     const meta     = resolveFormMeta(formName);
     const svcCtx   = buildFormServiceContext();
 
-    sw_push('form_start', Object.assign(
+    _swPushForm('form_start', Object.assign(
         { form_name: formName, form_id: formId, form_type: meta.form_type },
         svcCtx
-    ));
+    ), (ev && typeof ev.isTrusted === 'boolean') ? { first_input_trusted: ev.isTrusted } : null);
+    _swFormOwned = Date.now();
+    _swFormPaused = null;
 
     writeJSON('session', SW_FORM_ACTIVE_KEY, {
         form_id:               formId,
@@ -5638,10 +5881,26 @@ function handleFormStart(containerEl) {
         form_type:             meta.form_type,
         lead_value_estimate:   meta.lead_value_estimate,
         service_context:       svcCtx,
-        ts_ms:                 Date.now(),
+        ts_ms:                 _swFormOwned,
         fields_interacted:     1,
         _abandoned_fired:      false
     });
+}
+
+// r36: the visitor's abandonment already fired (they switched tabs, or came back to the page) and they are typing
+// in the same form again. Reopen the record, so the visit log also learns the field they finally left from.
+function _swReopenForm(containerEl, ev) {
+    if (!_swFormPaused || _swFormPaused.form_id !== containerEl.id) return;
+    // Coming back is not typing. Focus never reopens, and neither does 'change': it fires late, when the visitor leaves a
+    // field they had typed in BEFORE the abandonment (found by the r36 browser test).
+    if (!ev || ev.type !== 'input') return;
+    if (readJSON('session', SW_FORM_ACTIVE_KEY, null)) return;
+    const rec = _swFormPaused;
+    _swFormPaused = null;
+    rec._abandoned_fired = false;
+    rec.reopened = true;
+    writeJSON('session', SW_FORM_ACTIVE_KEY, rec);
+    _swFormOwned = rec.ts_ms;
 }
 
 function handleFormFieldInteraction() {
@@ -5655,7 +5914,8 @@ function handleFormFieldInteraction() {
 // Wix submit buttons are type="button", so we listen for button clicks
 // inside the form container. Heuristic ignores cancel/close/reset buttons.
 function handleFormSubmitClick(containerEl) {
-    const active   = readJSON('session', SW_FORM_ACTIVE_KEY, null);
+    let active = readJSON('session', SW_FORM_ACTIVE_KEY, null);
+    if (active && active.form_id !== containerEl.id) active = null;   // r36: another form's record must not name this submit
     const formName = (active && active.form_name) || resolveFormName(containerEl);
     if (!formName) return;  // registered-UUIDs only
     const meta     = resolveFormMeta(formName);
@@ -5766,7 +6026,8 @@ function maybeFireGenerateLead(currentPath) {
 }
 
 // ----- form_abandonment -------------------------------------------------
-// Called from beforeunload, visibilitychange (hidden), and SPA nav-away.
+// Called from beforeunload, visibilitychange (hidden), and SPA nav-away. r36: the bootstrap's page-exit hooks call
+// it first, right before the visit log is sent, so the row leaves with the page it belongs to.
 // Suppressed when a pending-submit record exists so the submit-nav path
 // doesn't double-fire abandonment + generate_lead.
 function maybeFireFormAbandonment(reason) {
@@ -5775,27 +6036,61 @@ function maybeFireFormAbandonment(reason) {
     if (active._abandoned_fired) return;
 
     const pending = readJSON('session', SW_FORM_PENDING_SUBMIT_KEY, null);
-    if (pending) {
+    // r36: a record this page load did not write is a copy (a link opened in a new tab clones sessionStorage) and
+    // must not fire again here.
+    if (active.ts_ms !== _swFormOwned) return;
+    if (reason === 'spa_navigate') {
+        // r36: an address change that stays on the form's page (query, hash) is not leaving; /confirmation is success.
+        const here = _swFormPath();
+        if (here === '/confirmation') return;
+        if (active.service_context && active.service_context.page_path_at_form === here) return;
+    }
+    if (pending && !pending.in_field) {   // r36: a click inside a field is not a submit
         const age = Date.now() - (pending.click_ts_ms || 0);
         if (age <= SW_FORM_SUBMIT_WINDOW_MS) return;  // submit in flight — wait for /confirmation
     }
 
     const timeInForm = Date.now() - (active.ts_ms || Date.now());
-    if (timeInForm < SW_FORM_ABANDON_MIN_AGE_MS) return;  // too quick — probably page-churn noise
+    if (timeInForm < SW_FORM_ABANDON_MIN_AGE_MS) {   // too quick — probably page-churn noise
+        if (reason === 'spa_navigate') _swFormOwned = 0;   // r36: that page is gone; the next one must not fire it
+        return;
+    }
 
     active._abandoned_fired = true;
     writeJSON('session', SW_FORM_ACTIVE_KEY, active);
 
-    sw_push('form_abandonment', Object.assign({
+    const params = Object.assign({
         form_name:                active.form_name,
         form_id:                  active.form_id,
         form_type:                active.form_type,
         fields_interacted_count:  active.fields_interacted || 0,
         time_in_form_ms:          timeInForm,
         abandonment_reason:       reason
-    }, active.service_context || {}));
+    }, active.service_context || {});
+
+    const n = (parseInt(safeGetSession(SW_FORM_ABANDON_N_KEY, '0'), 10) || 0) + 1;
+    safeSetSession(SW_FORM_ABANDON_N_KEY, String(n));
+    const extra = { abandon_seq: n };
+    if (typeof active.first_input_trusted === 'boolean') extra.first_input_trusted = active.first_input_trusted;
+    const lf = active.last_field;
+    if (lf) {
+        extra.last_field_label = lf.label;
+        extra.last_field_index = lf.index;
+        extra.field_count = lf.count;
+        if (lf.id) extra.last_field_id = lf.id;
+        extra.last_field_had_input = (active.fields_entered || []).indexOf(lf.id || String(lf.index)) > -1;
+    }
+
+    if (active.reopened) {
+        // GA4 already has this form start's one abandonment; only the visit log gets the later one.
+        if (typeof recordVisitOnly === 'function') recordVisitOnly('form_abandonment', params, extra);
+    } else {
+        _swPushForm('form_abandonment', params, extra);
+    }
 
     try { window.sessionStorage.removeItem(SW_FORM_ACTIVE_KEY); } catch (e) {}
+    _swFormOwned = 0;
+    _swFormPaused = (reason === 'spa_navigate') ? null : active;
 }
 
 // ----- Listener wiring --------------------------------------------------
@@ -5807,9 +6102,9 @@ function wireFormContainer(c) {
 
     // First interaction -> form_start. Capture phase so we see focus events
     // inside Wix's nested inputs.
-    c.addEventListener('focusin', function () { handleFormStart(c); }, true);
-    c.addEventListener('input',   function () { handleFormStart(c); handleFormFieldInteraction(); }, true);
-    c.addEventListener('change',  function () { handleFormStart(c); handleFormFieldInteraction(); }, true);
+    c.addEventListener('focusin', function (ev) { handleFormStart(c, ev); noteFormField(c, ev, false); }, true);
+    c.addEventListener('input',   function (ev) { handleFormStart(c, ev); handleFormFieldInteraction(); noteFormField(c, ev, true); }, true);
+    c.addEventListener('change',  function (ev) { handleFormStart(c, ev); handleFormFieldInteraction(); noteFormField(c, ev, true); }, true);
 
     // Submit-click capture. Wix uses type="button" buttons, so we key off
     // any button click within the container and reject obvious non-submit
@@ -5819,9 +6114,19 @@ function wireFormContainer(c) {
         if (!t) return;
         const btn = (t.closest && (t.closest('button') || t.closest('[role="button"]'))) || null;
         if (!btn) return;
+        const inField = !!_swFieldOf(c, btn);   // r36: a dropdown, country code, calendar or upload button, not the submit button
+        if (inField) noteFormField(c, ev, true);
         const txt = (btn.textContent || '').trim().toLowerCase();
         if (/^(cancel|close|reset|back|x)$/.test(txt)) return;
+        if (inField) {   // a real submit made a moment ago is still on its way to /confirmation: leave its record alone
+            const cur = readJSON('session', SW_FORM_PENDING_SUBMIT_KEY, null);
+            if (cur && !cur.in_field && Date.now() - (cur.click_ts_ms || 0) < SW_FORM_SUBMIT_SETTLE_MS) return;
+        }
         handleFormSubmitClick(c);
+        if (inField) {
+            const pend = readJSON('session', SW_FORM_PENDING_SUBMIT_KEY, null);
+            if (pend) { pend.in_field = true; writeJSON('session', SW_FORM_PENDING_SUBMIT_KEY, pend); }
+        }
     }, true);
 }
 
@@ -6476,12 +6781,15 @@ function initEmbedListener() {
         if (!window.__sw_journey_flush_wired) {
             window.__sw_journey_flush_wired = true;
             try {
+                // r36 (2026-12-21): a form left unfinished is recorded BEFORE the page is closed and sent, so the row
+                // leaves with the page it belongs to (it used to be written after the send, or on the next page).
+                var swFormExit = function (reason) { try { if (typeof maybeFireFormAbandonment === 'function') maybeFireFormAbandonment(reason); } catch (e) {} };
                 // VLOG (2026-12-19): flushVisitLog() sends the entry just finalized (sw-visit-log.js).
                 document.addEventListener('visibilitychange', function () {
-                    if (document.visibilityState === 'hidden') { try { finalizeEntry(); } catch (e) {} try { if (typeof flushVisitLog === 'function') flushVisitLog(); } catch (e) {} }
+                    if (document.visibilityState === 'hidden') { swFormExit('visibility_hidden'); try { finalizeEntry(); } catch (e) {} try { if (typeof flushVisitLog === 'function') flushVisitLog(); } catch (e) {} }
                 });
-                window.addEventListener('pagehide',   function () { try { finalizeEntry(); } catch (e) {} try { if (typeof flushVisitLog === 'function') flushVisitLog(); } catch (e) {} });
-                window.addEventListener('sw:navigate', function () { try { finalizeEntry(); } catch (e) {} try { if (typeof flushVisitLog === 'function') flushVisitLog(); } catch (e) {} });
+                window.addEventListener('pagehide',   function () { swFormExit('pagehide'); try { finalizeEntry(); } catch (e) {} try { if (typeof flushVisitLog === 'function') flushVisitLog(); } catch (e) {} });
+                window.addEventListener('sw:navigate', function () { swFormExit('spa_navigate'); try { finalizeEntry(); } catch (e) {} try { if (typeof flushVisitLog === 'function') flushVisitLog(); } catch (e) {} });
             } catch (e) { /* non-fatal */ }
         }
 
@@ -6716,6 +7024,10 @@ function initEmbedListener() {
 
         // -- Phase 2c.x: Click context handler ---------------------------
         try { initClickContext();                  } catch (e) { /* non-fatal */ }
+
+        // -- r36 (2026-12-21): clicks on links to our own pages (visit log only). Must stay the LAST click listener
+        // wired here: it skips a click the listeners above already recorded as a CTA click.
+        try { if (typeof initVisitLinkClicks === 'function') initVisitLinkClicks(); } catch (e) { /* non-fatal */ }
     }
 
     // ------------------------------------------------------------------------
