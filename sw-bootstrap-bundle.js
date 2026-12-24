@@ -1830,6 +1830,29 @@ var SW_TREATMENTS = [
     { key: 'executive_function_coaching', re: /\bexecutive function coaching\b/ },
     { key: 'cbt',                         re: /\bcognitive behavioral therapy\b|\bcbt\b/ }
 ];
+// r37 (SHF-W1, Ryan 2026-12-22 16:08 CT "Tag conditions in the site script too"): the conditions a heading NAMES in its
+// own words, on EVERY heading whatever its label. It adds the field `cond` and changes nothing else: label, key, n,
+// group, treat, clin and heading stay as they were, so lead reports and treatment credit do not move. It describes the
+// text on the page, never the person. It is SENT to our own visit log only (UBA-HQ's rule): never the dataLayer, GA4, GTM,
+// an ad platform, or the lead payload (sw-lead-assembler drops it). Keys are TOPIC_CLUSTERS names (sw-taxonomies.js), so sections and posts join.
+//  - only words that name a condition count: no therapy names (treat has those), no screener names (GAD-7 is one), no "worry" or "mood";
+//  - a heading that names none says 'none', so it never looks like a section recorded before r37 (not known);
+//  - a heading that names two conditions carries both, in this list's order, joined by '+'; AuDHD counts as ADHD and autism.
+// The lake applies the same list to stored headings from before r37 (seo-lake scripts/section_conditions.py). Change both
+// together: seo-lake tests/test_v246_section_conditions.py compares them.
+var SW_CONDITIONS = [
+    { key: 'adhd',              re: /\b(adhd|audhd|attention[- ]deficit)\b/ },
+    { key: 'autism',            re: /\b(autis[a-z]*|audhd|asd|asperger[a-z]*)\b/ },
+    { key: 'ocd',               re: /\b([a-z]?ocd|obsessi[a-z]*|compulsions?|compulsive|pure[- ]o)\b/ },
+    { key: 'anxiety',           re: /\b(anxi[a-z]*|panic|(?!(homo|trans|bi|xeno|fat)phobi)[a-z]*phobi[a-z]*|gad(?!.?7))\b/ },
+    { key: 'depression',        re: /\b(depress[a-z]*|dysthymi[a-z]*|low mood|anhedoni[a-z]*)\b/ },
+    { key: 'trauma_ptsd',       re: /\b((?!traumatic brain)trauma[a-z]*|c?ptsd)\b/ },
+    { key: 'insomnia_sleep',    re: /\b(insomnia[a-z]*|a?sleep[a-z]*|nightmares?)\b/ },
+    { key: 'chronic_illness',   re: /\b(chronic(ally)? (illness[a-z]*|ill|pain|disease|fatigue|conditions?)|invisible illness[a-z]*|fibromyalgia|long[- ]covid|pots|dysautonomia)\b/ },
+    { key: 'substance_use',     re: /\b(substance (use|abuse|misuse)|addict[a-z]*|alcohol[a-z]*|cannabis|opioids?)\b/ },
+    { key: 'health_psychology', re: /\b((peri|post)?menopaus[a-z]*|pmdd|premenstrual|menstrual|postpartum|pregnan[a-z]*|hormon[a-z]*|pcos)\b/ }
+];
+
 var SW_CARD_MAX_CHARS = 60;   // a longer "heading" is a styled paragraph, not a card title
 
 // LCI-W1: generated from sw-page-registry.js (entries whose section template is
@@ -1898,6 +1921,14 @@ function treatmentOf(headingText) {
     return null;
 }
 
+// The conditions a heading names, joined by '+' in SW_CONDITIONS order, or null (pure). Reads the whole heading.
+function conditionsOf(headingText) {
+    var t = normHeading(headingText), out = [];
+    if (!t) return null;
+    for (var i = 0; i < SW_CONDITIONS.length; i++) if (SW_CONDITIONS[i].re.test(t)) out.push(SW_CONDITIONS[i].key);
+    return out.length ? out.join('+') : null;
+}
+
 // Clinician name tokens from CLINICIAN_BY_PATH-style rows: [{key, tokens}].
 function clinicianTokens(clinicianRows) {
     var out = [];
@@ -1926,7 +1957,7 @@ var HEADING_TEXT_MAX = 60;
 //   ctx:   { template, overrides: [[regexSource, label]], clinicians: [{key, tokens}],
 //            startCounts: {base: n} }   (startCounts lets a re-scan continue numbering)
 // Returns one record per usable heading:
-//   { i, label, key, n, group, treat?, clin?, heading? }
+//   { i, label, key, n, group, treat?, clin?, heading?, cond }
 // `label` stays a plain base label (the lead server sums by it); `key` is unique.
 function classifyHeadings(heads, ctx) {
     ctx = ctx || {};
@@ -1972,6 +2003,7 @@ function classifyHeadings(heads, ctx) {
         if (rec.label === 'card' || rec.label === 'section' || rec.label === 'feed_item') {
             rec.heading = String(h.text).replace(/\s+/g, ' ').trim().slice(0, HEADING_TEXT_MAX);
         }
+        rec.cond = conditionsOf(h.text) || 'none';   // 'none' = looked and found none; no field at all = recorded before r37
         out.push(rec);
     }
     out.counts = counts;
@@ -2022,6 +2054,29 @@ function computeShares(regions, vp) {
     return out;
 }
 
+// Reading share by screen HEIGHT (r38, pure). regions and vp as in computeShares; returns { key: share }.
+// The screen is cut into horizontal bands at every region edge. Each band's height goes to the regions in it,
+// split by their width; a band with no region goes to nobody. So page margins take no time, and one column of
+// text earns the same on a desktop as on a phone. The shares never add up to more than 1.
+function computeReadShares(regions, vp) {
+    var out = {}, vis = [], ys = [];
+    if (!vp || !(vp.w > 0) || !(vp.h > 0)) return out;
+    for (var i = 0; i < (regions || []).length; i++) {
+        var r = regions[i];
+        if (!r || !r.key || !(r.w > 0) || !(r.h > 0)) continue;
+        var w = Math.min(vp.w, r.x + r.w) - Math.max(0, r.x), y1 = Math.max(0, r.y), y2 = Math.min(vp.h, r.y + r.h);
+        if (w > 0 && y2 > y1) { vis.push({ key: r.key, w: w, y1: y1, y2: y2 }); ys.push(y1, y2); }
+    }
+    ys.sort(function (a, b) { return a - b; });
+    for (var b = 1; b < ys.length; b++) {
+        var h = ys[b] - ys[b - 1], sum = 0, inBand = [];
+        if (!(h > 0)) continue;
+        for (var v = 0; v < vis.length; v++) if (vis[v].y1 <= ys[b - 1] && vis[v].y2 >= ys[b]) { inBand.push(vis[v]); sum += vis[v].w; }
+        for (var q = 0; q < inBand.length; q++) out[inBand[q].key] = (out[inBand[q].key] || 0) + (h / vp.h) * (inBand[q].w / sum);
+    }
+    return out;
+}
+
     // ====== sw-attention ======
 // ============================================================================
 // sw-attention.js - per-section engaged attention (WS-B Phase 3b; LCI-W1 v2)
@@ -2042,6 +2097,14 @@ function computeShares(regions, vp) {
 //    jump links record where the reader jumped.
 //  - The page is re-scanned once after Wix finishes drawing late headings.
 //
+// r38 (2026-12-22, UBA-HQ): a SECOND time per section, read_ms. In a blog post the headings and the paragraphs sit
+// side by side in one box, so the region above is the heading line alone. For read_ms such a section also takes what
+// follows it, down to the next heading, and time is split by screen HEIGHT (computeReadShares), so margins take none.
+// engaged_dwell_ms, max_visible_pct, entered_count and first_seen_ts keep the old region: lead scoring and the lead
+// server read them. The new numbers never enter the journey log, which leads are made from and which an older version of this
+// script may read (an open tab, a rollback): getAttentionReading hands them to sw-visit-log alone. On posts the text before the first heading has its own row, key `intro`. A heading that
+// stays pinned while the page scrolls (the phone site header is an h1 in a sticky box) gets no read_ms and cuts no section.
+//
 // createAttentionCore() is DOM-free and deterministic (unit-tested in node).
 // initAttention() / getAttentionResult() / getAttentionMeta() are the thin browser
 // shell; the getters are NON-MUTATING snapshots that sw-journey pulls at exit.
@@ -2050,6 +2113,8 @@ function computeShares(regions, vp) {
 
 var SW_ATTN_ENTER_PCT = 25;      // % of a region visible that counts as "entered"
 var SW_ATTN_MAX_SECTIONS = 20;   // per page, kept by reading time (lead payload budget, see sw-lead-assembler)
+var SW_ATTN_MAX_LOGGED = 60;     // per page in the visit log: those 20, then the longest read_ms (r38)
+var SW_ATTN_ALONE_WORDS = 3;     // a region with at most this many words beside its heading is a heading alone (r38)
 var SW_ATTN_RESCAN_MS = 2500;    // one re-scan after Wix hydration
 var SW_ATTN_TICK_MS = 1000;      // heartbeat sample while the page is visible
 var SW_ATTN_MAX_JUMPS = 20;
@@ -2061,11 +2126,12 @@ function createAttentionCore(enterPct) {
     var order = 0;
     var shares = {};          // key -> screen share in effect since the last sample
     var lastDwell = null;     // dwell-clock reading at the last sample
+    var reads = {}, hasRead = false;   // key -> share of the screen height in effect (r38)
 
     function ensure(meta) {
         if (!meta || !meta.key) return null;
         if (!secs[meta.key]) {
-            secs[meta.key] = { meta: meta, engaged: 0, maxPct: 0, firstSeen: null, entered: 0, curPct: 0, order: order++ };
+            secs[meta.key] = { meta: meta, engaged: 0, maxPct: 0, firstSeen: null, entered: 0, curPct: 0, read: 0, order: order++ };
         }
         return secs[meta.key];
     }
@@ -2074,14 +2140,23 @@ function createAttentionCore(enterPct) {
         if (lastDwell != null && dwellMs > lastDwell) {
             var d = dwellMs - lastDwell;
             for (var k in shares) if (shares.hasOwnProperty(k) && secs[k]) secs[k].engaged += d * shares[k];
+            for (var rk in reads) if (reads.hasOwnProperty(rk) && secs[rk]) secs[rk].read += d * reads[rk];
         }
         if (lastDwell == null || dwellMs > lastDwell) lastDwell = dwellMs;
     }
     return {
         register: function (meta) { ensure(meta); },
         // obs: { key: { share, ratio } } from computeShares; dwellMs: the ONE clock.
-        sample: function (dwellMs, obs, ts) {
+        // readObs (r38): { key: share } from computeReadShares; leave it out and no read_ms is reported.
+        sample: function (dwellMs, obs, ts, readObs) {
             credit(dwellMs);
+            reads = {};
+            if (readObs) {
+                hasRead = true;
+                var rt = 0;
+                for (var r0 in readObs) if (readObs.hasOwnProperty(r0) && secs[r0] && readObs[r0] > 0) { reads[r0] = readObs[r0]; rt += readObs[r0]; }
+                if (rt > 1) for (var r1 in reads) if (reads.hasOwnProperty(r1)) reads[r1] = reads[r1] / rt;
+            }
             var next = {};
             for (var k in (obs || {})) {
                 if (!obs.hasOwnProperty(k) || !secs[k]) continue;
@@ -2102,12 +2177,14 @@ function createAttentionCore(enterPct) {
         // Non-mutating snapshot at dwell reading dwellNow.
         value: function (dwellNow) {
             var live = (typeof dwellNow === 'number' && lastDwell != null && dwellNow > lastDwell) ? (dwellNow - lastDwell) : 0;
-            var arr = [], total = 0;
+            var arr = [], total = 0, only = [], readTotal = 0;
             for (var k in secs) {
                 if (!secs.hasOwnProperty(k)) continue;
                 var s = secs[k];
                 var eng = Math.floor(s.engaged + (shares[k] ? live * shares[k] : 0));
-                if (eng <= 0 && s.entered === 0) continue;
+                var rd = Math.floor(s.read + (reads[k] ? live * reads[k] : 0));
+                readTotal += rd;
+                if (eng <= 0 && s.entered === 0 && rd <= 0) continue;
                 total += eng;
                 // Stored record kept small (lead payload cap): `n` and `group` are derivable from key.
                 var r = { label: s.meta.label, key: k, engaged_dwell_ms: eng,
@@ -2115,7 +2192,10 @@ function createAttentionCore(enterPct) {
                 if (s.meta.treat) r.treat = s.meta.treat;
                 if (s.meta.clin) r.clin = s.meta.clin;
                 if (s.meta.heading) r.heading = s.meta.heading;
-                arr.push(r);
+                if (s.meta.cond) r.cond = s.meta.cond;
+                if (hasRead && !s.meta.pinned) r.read_ms = rd;
+                if (s.meta.pos != null) { r.pos = s.meta.pos; r.lvl = s.meta.lvl; }
+                if (eng <= 0 && s.entered === 0) { delete r._order; only.push(r); } else arr.push(r);   // `sections` holds what it always held
             }
             arr.sort(function (a, b) { return (b.engaged_dwell_ms - a.engaged_dwell_ms) || (a._order - b._order); });
             var top = null, topKey = null, deep = null, deepTs = -1;
@@ -2124,9 +2204,13 @@ function createAttentionCore(enterPct) {
                 if (arr[i].first_seen_ts != null && arr[i].first_seen_ts > deepTs) { deepTs = arr[i].first_seen_ts; deep = arr[i].label; }
                 delete arr[i]._order;
             }
-            if (arr.length > SW_ATTN_MAX_SECTIONS) arr = arr.slice(0, SW_ATTN_MAX_SECTIONS);
+            var seen = arr.length + only.length;
+            if (arr.length > SW_ATTN_MAX_SECTIONS) { only = only.concat(arr.slice(SW_ATTN_MAX_SECTIONS)); arr = arr.slice(0, SW_ATTN_MAX_SECTIONS); }
+            only.sort(function (a, b) { return ((b.read_ms || 0) - (a.read_ms || 0)) || ((a.pos || 0) - (b.pos || 0)); });
+            only = only.slice(0, SW_ATTN_MAX_LOGGED - arr.length);
             var dwell = (typeof dwellNow === 'number') ? dwellNow : lastDwell;
             return { sections: arr, topSection: top, topKey: topKey, deepestSection: deep,
+                     more: only, seen: seen, read_ms: hasRead ? readTotal : null,
                      dwell_ms: dwell, attributed_ms: total,
                      unattributed_ms: (typeof dwell === 'number') ? Math.max(0, dwell - total) : null };
         },
@@ -2166,7 +2250,9 @@ function createTabCore() {
 
 // ---- browser shell --------------------------------------------------------
 var _swAttnCore = null, _swTabCore = null;
-var _swAttnRegions = [];          // [{ key, el }]
+var _swAttnRegions = [];          // [{ key, el, h, meta }]
+var _swAttnRead = [];             // [{ key, box, f, pinned }]: box = the old region, f = what follows it when it is a heading alone (r38)
+var _swAttnHeads = 0;             // headings with text on the page (r38)
 var _swAttnSeen = [];             // heading elements already registered
 var _swAttnCounts = {};
 var _swAttnJumps = [];
@@ -2215,7 +2301,8 @@ function _swAttnIsSamePageHash(href) {
 // A heading's region: the widest ancestor that holds no OTHER heading (so regions are
 // disjoint by construction), falling back to the last ancestor with real area (feed
 // cards sit in zero-height wrappers; measured on /ocd 2026-10-26).
-function _swAttnRegionOf(el, all) {
+function _swAttnRegionOf(el, all) { return _swAttnBoxOf(el, all).last; }
+function _swAttnBoxOf(el, all) {
     var cur = el, lastNZ = el, hops = 0;
     try {
         while (cur && cur.parentElement && hops < 12) {
@@ -2229,7 +2316,80 @@ function _swAttnRegionOf(el, all) {
             if (b.width * b.height > 0) lastNZ = cur;
         }
     } catch (e) {}
-    return lastNZ;
+    return { cur: cur, last: lastNZ };
+}
+function _swAttnWords(el) {
+    var t = (el && el.textContent || '').replace(/\s+/g, ' ').trim();
+    return t ? t.split(' ').length : 0;
+}
+function _swAttnHasHeading(n, all) {
+    for (var i = 0; i < all.length; i++) if (n === all[i] || n.contains(all[i])) return true;
+    return false;
+}
+function _swAttnPinned(el) {
+    try {
+        for (var n = el; n && n !== document.body; n = n.parentElement) {
+            var p = window.getComputedStyle(n).position;
+            if (p === 'fixed' || p === 'sticky') return true;
+        }
+    } catch (e) {}
+    return false;
+}
+// r38: where each section's TEXT is. Worked out for every heading again at the re-scan: a late heading ends the one above it.
+function _swAttnReadLayout(els) {
+    _swAttnRead = []; _swAttnHeads = els.length;
+    try {
+        var bodies = [], i, j, n;
+        for (i = 0; i < _swAttnRegions.length; i++) {
+            var g = _swAttnRegions[i], b = _swAttnBoxOf(g.h, els), f = [];
+            j = els.indexOf(g.h);
+            g.meta.pos = j < 0 ? null : j + 1;      // no longer on the page: no place (0 is the introduction's)
+            g.meta.pinned = _swAttnPinned(g.h);
+            if (g.meta.pinned) continue;
+            if (_swAttnWords(b.cur) - _swAttnWords(g.h) <= SW_ATTN_ALONE_WORDS) {
+                for (n = b.cur.nextElementSibling; n && !_swAttnHasHeading(n, els); n = n.nextElementSibling) f.push(n);
+                for (j = 0; j < bodies.length && bodies[j].par !== b.cur.parentElement; j++) {}
+                if (j === bodies.length) bodies.push({ par: b.cur.parentElement, n: 0 });
+                bodies[j].n++;
+            }
+            _swAttnRead.push({ key: g.key, box: b.last, f: f });
+        }
+        // A post's introduction: what stands before the first heading in the box that holds most of the headings.
+        if (!/^\/post\//.test(window.location.pathname)) return;
+        var top = null, intro = [];
+        for (i = 0; i < bodies.length; i++) if (!top || bodies[i].n > top.n) top = bodies[i];
+        if (!top || top.n < 2 || !top.par) return;
+        for (n = top.par.firstElementChild; n && !_swAttnHasHeading(n, els); n = n.nextElementSibling) intro.push(n);
+        if (!n || !intro.length) return;
+        _swAttnCore.register({ key: 'intro', label: 'intro', n: 1, group: 'section', pos: 0, lvl: 0 });
+        _swAttnRead.push({ key: 'intro', box: null, f: intro });
+    } catch (e) {}
+}
+function _swAttnRect(el) {
+    var b = el.getBoundingClientRect();
+    return (b.width * b.height > 0) ? { x: b.left, y: b.top, r: b.right, b: b.bottom } : null;
+}
+// Section rectangles for read_ms: the old region; for a heading alone, also what follows it, cut where the next
+// region below starts in the same column.
+function _swAttnReadRects() {
+    var own = [], out = [], i, j;
+    for (i = 0; i < _swAttnRead.length; i++) own.push(_swAttnRead[i].box ? _swAttnRect(_swAttnRead[i].box) : null);
+    for (i = 0; i < _swAttnRead.length; i++) {
+        var o = own[i], f = _swAttnRead[i].f, c = o, lim = Infinity;
+        if (!o && _swAttnRead[i].box) continue;
+        if (o && f.length) for (j = 0; j < own.length; j++) {
+            var q = own[j];
+            if (j !== i && q && q.y >= o.b - 2 && q.y < lim && Math.min(q.r, o.r) > Math.max(q.x, o.x)) lim = q.y;
+        }
+        for (j = 0; j < f.length; j++) {
+            var p = _swAttnRect(f[j]);
+            if (!p || (o && p.y < o.y - 2) || p.y >= lim - 1) continue;
+            c = c ? { x: Math.min(c.x, p.x), y: Math.min(c.y, p.y), r: Math.max(c.r, p.r), b: Math.max(c.b, Math.min(p.b, lim)) }
+                  : { x: p.x, y: p.y, r: p.r, b: Math.min(p.b, lim) };
+        }
+        if (c) out.push({ key: _swAttnRead[i].key, x: c.x, y: o ? o.y : c.y, w: c.r - c.x, h: c.b - (o ? o.y : c.y) });
+    }
+    return out;
 }
 function _swAttnScan() {
     var ctx = _swAttnPageCtx();
@@ -2239,7 +2399,7 @@ function _swAttnScan() {
         els.push(heads[i].el);
         if (_swAttnSeen.indexOf(heads[i].el) < 0) fresh.push(heads[i]);
     }
-    if (!fresh.length || typeof classifyHeadings !== 'function') return;
+    if (!fresh.length || typeof classifyHeadings !== 'function') { _swAttnReadLayout(els); return; }
     var recs = classifyHeadings(fresh, { template: ctx.template, overrides: ctx.overrides, clinicians: ctx.clinicians, startCounts: _swAttnCounts });
     _swAttnCounts = recs.counts || _swAttnCounts;
     for (var j = 0; j < recs.length; j++) {
@@ -2249,9 +2409,12 @@ function _swAttnScan() {
         if (recs[j].treat) meta.treat = recs[j].treat;
         if (recs[j].clin) meta.clin = recs[j].clin;
         if (recs[j].heading) meta.heading = recs[j].heading;
+        if (recs[j].cond) meta.cond = recs[j].cond;
+        meta.lvl = h.level;
         _swAttnCore.register(meta);
-        _swAttnRegions.push({ key: meta.key, el: _swAttnRegionOf(h.el, els) });
+        _swAttnRegions.push({ key: meta.key, el: _swAttnRegionOf(h.el, els), h: h.el, meta: meta });
     }
+    _swAttnReadLayout(els);
 }
 function _swAttnOpenTabs() {
     var out = [];
@@ -2287,7 +2450,9 @@ function _swAttnSample() {
             rects.push({ key: _swAttnRegions[i].key, x: b.left, y: b.top, w: b.width, h: b.height });
         }
         var obs = (typeof computeShares === 'function') ? computeShares(rects, vp) : {};
-        _swAttnCore.sample(dwell, obs, now);
+        var readObs = null;
+        try { if (typeof computeReadShares === 'function') readObs = computeReadShares(_swAttnReadRects(), vp); } catch (e2) {}
+        _swAttnCore.sample(dwell, obs, now, readObs);
         if (_swTabCore) _swTabCore.sample(dwell, _swAttnOpenTabs());
     } catch (e) {}
 }
@@ -2315,7 +2480,7 @@ function initAttention() {
         if (typeof document === 'undefined') return;
         _swAttnCore = createAttentionCore(SW_ATTN_ENTER_PCT);
         _swTabCore = createTabCore();
-        _swAttnRegions = []; _swAttnSeen = []; _swAttnCounts = {}; _swAttnJumps = []; _swAttnRescanDone = false;
+        _swAttnRegions = []; _swAttnRead = []; _swAttnReading = null; _swAttnHeads = 0; _swAttnSeen = []; _swAttnCounts = {}; _swAttnJumps = []; _swAttnRescanDone = false;
         _swAttnScan();
         _swAttnSample();
         setTimeout(function () {
@@ -2338,14 +2503,32 @@ function initAttention() {
     } catch (e) { _swAttnCore = null; }
 }
 
+// r38, pure: one snapshot of the core in two parts. sections = what the journey log has always held; reading = the new numbers:
+// rows { key: [read_ms, pos, lvl] } for those sections, more = the rows the journey log does not hold.
+function splitReading(r, heads) {
+    var rows = {};
+    var secs = r.sections.map(function (s) {
+        var y = {};
+        for (var k in s) if (s.hasOwnProperty(k) && k !== 'read_ms' && k !== 'pos' && k !== 'lvl') y[k] = s[k];
+        if (s.read_ms != null || s.pos != null) rows[s.key] = [s.read_ms == null ? null : s.read_ms, s.pos == null ? null : s.pos, s.pos == null ? null : s.lvl];
+        return y;
+    });
+    return { sections: secs, reading: { read_ms: r.read_ms, seen: r.seen, heads: heads, rows: rows, more: r.more } };
+}
+var _swAttnReading = null;        // reading part of the last finalize of this page (r38)
+
+// For sw-visit-log only (r38): the reading part that belongs to the sections finalizeEntry just stored, or null.
+function getAttentionReading() { return _swAttnReading; }
+
 // Non-mutating snapshot -> the ordered per-section array (pulled by finalizeEntry).
 function getAttentionResult(now) {
     try {
         if (!_swAttnCore) return null;
         _swAttnSample();
         var t = (typeof now === 'number') ? now : Date.now();
-        var r = _swAttnCore.value(_swAttnDwell(t));
-        return (r && r.sections && r.sections.length) ? r.sections : null;
+        var r = splitReading(_swAttnCore.value(_swAttnDwell(t)), _swAttnHeads);
+        _swAttnReading = r.reading;
+        return r.sections.length ? r.sections : null;
     } catch (e) { return null; }
 }
 
@@ -2411,6 +2594,17 @@ function getAttentionMeta(now) {
 //     (sw-journey's live seq), not to whichever page was opened last in any tab. This page's interactions are also kept
 //     in memory, so another tab clearing the shared store cannot make a later send overwrite the row with fewer of them.
 //
+// r37 (2026-12-22, Ryan 16:08 CT): each section also carries `cond`, the conditions its heading names in its own words.
+//
+// r38 (2026-12-22): each section also carries read_ms (time its text was on screen, sw-attention r38), pos (its place among
+// the page's headings, 0 = a post's introduction) and lvl (heading level). Up to 60 sections: the 20 of before first, then
+// the longest read. Per page: read_ms, seen (sections before the cut) and heads (headings on the page). They come straight
+// from sw-attention and wait in a key of their own (sw_vlog_read), never in the journey log. Open tabs now
+// carry their time and text: r35 to r37 read two field names that sw-attention never wrote, so those rows are empty.
+//
+// r38 (2026-12-22, UBA-HQ): the Claude app's built-in browser is recorded again. The lci-visit-log function (v6) marks those
+// pages from the request's user agent and the readers keep them as a group of their own; nothing to do here.
+//
 // WHEN IT SENDS: right after sw-journey's finalizeEntry() on each page exit
 // (visibilitychange->hidden, pagehide, sw:navigate; wired in the bootstrap
 // footer). One navigator.sendBeacon per exit, text/plain so the browser sends
@@ -2431,7 +2625,6 @@ function getAttentionMeta(now) {
 //   window.__SW_JOURNEY_ENABLED === false   (journey capture is off)
 //   navigator.globalPrivacyControl === true (GPC opt-out signal)
 //   navigator.webdriver === true            (automated browsers)
-//   the user agent contains "Claude/"       (the Claude app's built-in browser; r36)
 //   Wix consent policy says analytics === false
 //   host is not www.scienceworkshealth.com / scienceworkshealth.com
 //   no valid sw_uid, or no sendBeacon support.
@@ -2442,13 +2635,15 @@ const VLOG_SCHEMA        = 2;
 const VLOG_LS_HWM        = 'sw_vlog_hwm';     // highest backlog seq already queued
 const VLOG_LS_LOG        = 'sw_journey_log';  // owned by sw-journey.js (read-only here)
 const VLOG_LS_EV         = 'sw_vlog_ev';      // { "<seq>": [event, ...] } for pages not yet fully sent
+const VLOG_LS_READ       = 'sw_vlog_read';    // { "<seq>": reading times of a page not yet fully sent } (r38)
+const VLOG_READ_KEEP     = 12;                // pages kept there: a full batch and the page being left
 const VLOG_SS_SRC        = 'sw_vlog_src';     // { sid, ref_domain, utm_* } captured on a session's first page
 const VLOG_BATCH_CAP     = 10;
 const VLOG_PAGE_CAP      = 20;                // beacons per page load
 const VLOG_RESEND_MS     = 1000;              // re-send an entry only if its exit time moved this much
 const VLOG_BUDGET_BYTES  = 56000;             // under sendBeacon's 64 KB queue limit, with headroom
 const VLOG_EV_PER_PAGE   = 40;
-const VLOG_MAX_SECTIONS  = 20;
+const VLOG_MAX_SECTIONS  = 60;
 const VLOG_MAX_TABS      = 10;
 const VLOG_MAX_JUMPS     = 20;
 const VLOG_MAX_CTA_VIEWS = 20;
@@ -2466,7 +2661,6 @@ const VLOG_ID_RE         = /^[A-Za-z0-9_.:\-]{1,64}$/;
 const VLOG_PATH_RE       = /^\/[a-z0-9\-._~%\/]{0,199}$/;   // same alphabet as the server's PATH_RE; no query, no '@'
 
 const VLOG_FIELD_ID_RE   = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;   // a Wix form field uuid (r36)
-const VLOG_CLAUDE_UA_RE  = /\bClaude\//;
 
 // Interactions copied from the GA4-bound dataLayer (after the valve) and the fields kept for each.
 // Anything not listed here is ignored. Values are clamped by vlSafeVal.
@@ -2495,6 +2689,7 @@ const VLOG_CALENDLY_EVENTS = { 'calendly.date_and_time_selected': 'calendly_time
 let _vlSentExit = {};   // seq -> exited_ts_ms already queued from this page load
 let _vlSent     = 0;
 let _vlOwnEv    = null; // r36: { seq, list } interactions of this page
+let _vlOwnRead  = null; // r38: reading times of this page
 let _vlExtra    = null; // r36: { e, p } while pushWithVisitExtra() runs its push
 let _vlCtaSeen  = false; // r36: a CTA event was recorded for the click being handled
 let _vlCtaBase  = null; // WeakMap el -> on-screen ms at this page's start (header CTAs persist across SPA pages)
@@ -2509,7 +2704,6 @@ function _vlAllowed() {
         const nav = window.navigator || {};
         if (nav.globalPrivacyControl === true) return false;
         if (nav.webdriver === true) return false;
-        if (VLOG_CLAUDE_UA_RE.test(String(nav.userAgent || ''))) return false;
         if (typeof nav.sendBeacon !== 'function') return false;
         const cpm = window.consentPolicyManager;
         if (cpm && typeof cpm.getCurrentConsentPolicy === 'function') {
@@ -2567,6 +2761,26 @@ function _vlOwnEntry(log) {
     if (own === null) { const last = log[log.length - 1]; return (last && typeof last.seq === 'number') ? last : null; }
     for (let i = log.length - 1; i >= 0; i--) if (log[i] && log[i].seq === own) return log[i];
     return null;
+}
+
+// r38: file this page's reading times beside its journey entry, for this beacon and, if it is not sent now, a later one.
+// `at` ties them to that entry: a seq starts again at 0 when the browser's storage was cleared.
+function _vlKeepReading(own) {
+    try {
+        if (!own || typeof _jLiveSeq !== 'number' || own.seq !== _jLiveSeq || typeof getAttentionReading !== 'function') return;
+        const r = getAttentionReading();
+        if (!r) return;
+        _vlOwnRead = Object.assign({ seq: own.seq, at: own.entered_ts_ms }, r);
+        const store = readJSON('local', VLOG_LS_READ, {}) || {};
+        store[String(own.seq)] = _vlOwnRead;
+        const ks = Object.keys(store).sort(function (a, b) { return (store[a].at || 0) - (store[b].at || 0); });
+        while (ks.length > VLOG_READ_KEEP) delete store[ks.shift()];
+        writeJSON('local', VLOG_LS_READ, store);
+    } catch (e) {}
+}
+function _vlReadingOf(e, store) {
+    const r = (_vlOwnRead && _vlOwnRead.seq === e.seq) ? _vlOwnRead : store[String(e.seq)];
+    return (r && typeof r === 'object' && r.at === e.entered_ts_ms) ? r : null;
 }
 
 // Append one interaction to this page's event list. Never throws.
@@ -2774,9 +2988,11 @@ function _vlCtaViews() {
     return out;
 }
 
-function _vlSections(e) {
-    const arr = Array.isArray(e.sections) ? e.sections : null;
-    if (!arr || !arr.length) return null;
+function _vlSections(e, reading) {
+    const more = (reading && Array.isArray(reading.more)) ? reading.more : [];
+    const rows = (reading && reading.rows) || {};
+    const arr = (Array.isArray(e.sections) ? e.sections : []).concat(more);   // the old rows first: their order is their rank
+    if (!arr.length) return null;
     const entered = _vlNum(e.entered_ts_ms);
     const out = [];
     for (let i = 0; i < arr.length && out.length < VLOG_MAX_SECTIONS; i++) {
@@ -2792,13 +3008,18 @@ function _vlSections(e) {
         if (s.heading) r.heading = vlSafeStr(s.heading, 80);
         if (s.treat) r.treat = vlSafeStr(s.treat, 40);
         if (s.clin) r.clin = vlSafeStr(s.clin, 40);
+        if (s.cond) r.cond = vlSafeStr(s.cond, 120);   // r37: conditions the heading names (sw-sections-map)
+        const own = rows.hasOwnProperty(s.key) ? rows[s.key] : [s.read_ms, s.pos, s.lvl];
+        const rd = _vlInt(own[0], 0, 86400000), pos = _vlInt(own[1], 0, 1000), lvl = _vlInt(own[2], 0, 6);
+        if (rd !== null) r.read_ms = rd;
+        if (pos !== null) { r.pos = pos; r.lvl = lvl; }
         out.push(r);
     }
     return out.length ? out : null;
 }
 
-function _vlSectionMeta(e) {
-    const m = e.section_meta;
+function _vlSectionMeta(e, reading) {
+    const m = e.section_meta, rd = reading || {};
     if (!m || typeof m !== 'object') return null;
     const entered = _vlNum(e.entered_ts_ms);
     const tabs = [], jumps = [];
@@ -2806,8 +3027,8 @@ function _vlSectionMeta(e) {
         for (let i = 0; i < m.tabs.length && tabs.length < VLOG_MAX_TABS; i++) {
             const t = m.tabs[i];
             if (!t || typeof t !== 'object') continue;
-            tabs.push({ key: vlSafeStr(t.key, 80), group: vlSafeStr(t.group, 40), idx: _vlInt(t.idx, 0, 100),
-                        text: vlSafeStr(t.text, 40), engaged_ms: _vlInt(t.engaged, 0, 86400000) });
+            tabs.push({ key: vlSafeStr(t.key, 80), group: vlSafeStr(String(t.group), 40), idx: _vlInt(t.idx, 0, 100),
+                        text: vlSafeStr(t.tab, 40), engaged_ms: _vlInt(t.engaged_dwell_ms, 0, 86400000) });
         }
     }
     if (Array.isArray(m.jumps)) {
@@ -2819,10 +3040,11 @@ function _vlSectionMeta(e) {
         }
     }
     return { attributed_ms: _vlInt(m.attributed_ms, 0, 86400000), unattributed_ms: _vlInt(m.unattributed_ms, 0, 86400000),
+             read_ms: _vlInt(rd.read_ms, 0, 86400000), seen: _vlInt(rd.seen, 0, 1000), heads: _vlInt(rd.heads, 0, 1000),
              tabs: tabs.length ? tabs : null, jumps: jumps.length ? jumps : null };
 }
 
-function _vlSlim(e, events, ctaViews) {
+function _vlSlim(e, events, ctaViews, reading) {
     const sc = e.scroll;
     const r = {
         seq:              e.seq,
@@ -2839,9 +3061,9 @@ function _vlSlim(e, events, ctaViews) {
         revisit_index:    _vlNum(e.revisit_index),
         is_high_intent:   e.is_high_intent === true
     };
-    const secs = _vlSections(e);
+    const secs = _vlSections(e, reading);
     if (secs) r.sections = secs;
-    const meta = _vlSectionMeta(e);
+    const meta = _vlSectionMeta(e, reading);
     if (meta) r.section_meta = meta;
     if (events && events.length) r.events = events;
     if (ctaViews && ctaViews.length) r.cta_views = ctaViews;
@@ -2952,10 +3174,10 @@ function vlFitBatch(head, slims, ownSeq, hwm, oldHwm, budget) {
     return { body: b, entries: keep, hwm: newHwm, dropped: dropped.length, trimmed: trimmed };
 }
 
-// Drop stored events for pages that will never be sent again (seq <= hwm, other than this page and the newest one).
-function _vlPruneEvents(hwm, ownSeq, latestSeq) {
+// Drop stored events (or reading times) of pages that will never be sent again (seq <= hwm, other than this page and the newest one).
+function _vlPrune(key, hwm, ownSeq, latestSeq) {
     try {
-        const store = readJSON('local', VLOG_LS_EV, null);
+        const store = readJSON('local', key, null);
         if (!store || typeof store !== 'object') return;
         let changed = false;
         for (const k in store) {
@@ -2963,7 +3185,7 @@ function _vlPruneEvents(hwm, ownSeq, latestSeq) {
             const s = parseInt(k, 10);
             if (!(s > hwm) && s !== ownSeq && s !== latestSeq) { delete store[k]; changed = true; }
         }
-        if (changed) writeJSON('local', VLOG_LS_EV, store);
+        if (changed) writeJSON('local', key, store);
     } catch (e) {}
 }
 
@@ -2977,6 +3199,7 @@ function flushVisitLog() {
         const log = readJSON('local', VLOG_LS_LOG, []);
         let hwm = readJSON('local', VLOG_LS_HWM, -1);
         const own = _vlOwnEntry(log);
+        _vlKeepReading(own);
         const pick = pickVisitLogBatch(log, hwm, own);
         if (!pick) return false;
         if (typeof hwm !== 'number' || !isFinite(hwm)) hwm = -1;
@@ -2991,11 +3214,12 @@ function flushVisitLog() {
         if (!fresh.length) return false;
         const ownSeq = own ? own.seq : null;
         const evStore = readJSON('local', VLOG_LS_EV, {}) || {};
+        const rdStore = readJSON('local', VLOG_LS_READ, {}) || {};
         const views = _vlCtaViews();
         const slims = fresh.map(function (e) {
             const evs = (_vlOwnEv && _vlOwnEv.seq === e.seq) ? _vlOwnEv.list
                       : Array.isArray(evStore[String(e.seq)]) ? evStore[String(e.seq)] : null;
-            return _vlSlim(e, evs, (e.seq === ownSeq) ? views : null);
+            return _vlSlim(e, evs, (e.seq === ownSeq) ? views : null, _vlReadingOf(e, rdStore));
         });
         const head = { v: VLOG_SCHEMA, sw_uid: uid, sent_ts_ms: Date.now() };
         const sess = _vlSession();
@@ -3009,7 +3233,8 @@ function flushVisitLog() {
         _vlSent++;
         writeJSON('local', VLOG_LS_HWM, fit.hwm);
         const newest = log[log.length - 1];
-        _vlPruneEvents(fit.hwm, ownSeq, newest && newest.seq);
+        _vlPrune(VLOG_LS_EV, fit.hwm, ownSeq, newest && newest.seq);
+        _vlPrune(VLOG_LS_READ, fit.hwm, ownSeq, newest && newest.seq);
         return true;
     } catch (e) { return false; }
 }
@@ -4993,7 +5218,25 @@ function applyTreatmentCredits(sections, cfg, prims, floorMs, already) {
             return unescape(encodeURIComponent(s)).length;
         } catch (x) { return Infinity; }
     }
+    // The condition tags (r37) belong to the visit log only. The reading time, place and level of a section (r38) never enter
+    // the journey log; should they, they stop here.
+    // A lead body is byte for byte what it was before r37.
+    function dropSectionCond(profile) {
+        var pj = profile && profile.profileJson;
+        if (!pj) return;
+        var pp = pj.perPageTelemetry && pj.perPageTelemetry.pages;
+        [pj.journeyBreadcrumb, pp].forEach(function (list) {
+            if (Array.isArray(list)) list.forEach(function (x) {
+                if (x && Array.isArray(x.sections)) x.sections.forEach(function (s) {
+                    if (s) { delete s.cond; delete s.read_ms; delete s.pos; delete s.lvl; }
+                });
+                var m = x && x.section_meta;
+                if (m) { delete m.more; delete m.read_ms; delete m.seen; delete m.heads; }
+            });
+        });
+    }
     function fitPayloadBudget(profile, maxBytes) {
+        dropSectionCond(profile);
         maxBytes = (typeof maxBytes === 'number' && maxBytes > 0) ? maxBytes : SW_LEAD_MAX_BYTES;
         var before = _payloadBytes(profile);
         if (before <= maxBytes || !profile || !profile.profileJson) {
